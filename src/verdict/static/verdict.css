@@ -168,3 +168,17 @@ html:has(.vd-index) { overflow-y: scroll; }
 
 .vd-send-shortcut::after { content: "↵"; margin-left: .6em; opacity: .7; font-size: .85em; }
 .vd-collapsed .vd-send-shortcut::after { display: none; }
+
+/* Below 64rem the pane sits after the content and only its action row stays
+   pinned. Without boxes of their own, the pane wrappers let the row stick for
+   the whole review (or, in Feed, the whole post). */
+@media (max-width: 63.999rem) {
+  html:has(.vd-bar) { scroll-padding-bottom: 5rem; }
+  .vd-feed-sidebar, aside.vd-bar, .vd-bar .vd-pane-body { display: contents; }
+  .vd-bar .vd-pane-head { margin-top: 1.5rem; padding-top: .6rem; border-top: 1px solid var(--vd-line); font: 14px system-ui, sans-serif; }
+  .vd-bar .vd-general { margin-top: .75rem; }
+  .vd-feed-sidebar .vd-feed-jump { display: block; width: 100%; margin: 1.5rem 0 0; }
+  .vd-bar .vd-row { position: sticky; bottom: 0; z-index: 9999; flex-flow: row nowrap; justify-content: space-between; margin-top: .75rem;
+    padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); background: var(--vd-bg); border-top: 1px solid var(--vd-line); }
+  .vd-bar .vd-row > button { min-height: 2.75rem; white-space: nowrap; }
+}

@@ -113,7 +113,8 @@ def test_wait_rides_out_a_server_restart(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("VERDICT_URL", url)
 
     def restart_then_finish():  # a deploy kills the server mid-wait, then starts it again
-        time.sleep(0.5)
+        while not httpx.get(f"{url}/api/reviews/{rid}").json()["waiters"]:
+            time.sleep(0.05)
         servers[0].kill()
         servers[0].wait()
         time.sleep(1)

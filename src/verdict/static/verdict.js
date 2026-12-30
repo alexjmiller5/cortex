@@ -98,7 +98,7 @@
       const previous = activePost?.querySelector("iframe");
       if (previous && previous !== post?.querySelector("iframe") && previous.verdictControls) previous.contentDocument.body.append(previous.verdictControls);
       activePost = post;
-      if (post && innerWidth < 1024) post.after(sidebar);
+      if (post && innerWidth < 1024) post.append(sidebar);
       else if (sidebar.parentNode !== document.body) document.body.append(sidebar);
       const frame = post?.querySelector("iframe"), controls = frame?.verdictControls;
       sidebar.querySelectorAll(".vd-bar").forEach((node) => { if (node !== controls) node.remove(); });
@@ -111,8 +111,10 @@
     const visiblePost = () => {
       if (feed.hidden || (sidebar.contains(document.activeElement) && document.activeElement.matches("textarea"))) return;
       const posts = [...feed.querySelectorAll(".vd-feed-post")].filter((p) => !p.querySelector("iframe").hidden);
+      // Dropping the last folded post's controls would undo its held scroll position.
+      if (!posts.length && parseFloat(feed.style.paddingBottom) > 0) return;
       const line = Math.min(160, innerHeight / 3);
-      activate(posts.find((p) => Math.max(p.getBoundingClientRect().bottom, p === activePost && innerWidth < 1024 ? sidebar.getBoundingClientRect().bottom : 0) > line) || posts.at(-1));
+      activate(posts.find((p) => p.getBoundingClientRect().bottom > line) || posts.at(-1));
     };
     jump.addEventListener("change", () => {
       const post = [...feed.querySelectorAll(".vd-feed-post")].find((p) => p.dataset.review === jump.value);
@@ -707,8 +709,8 @@
       general,
       [],
       [el("div", { class: "vd-row" },
-        el("button", { type: "button", class: `vd-toggle${commentMode ? " vd-on" : ""}`, onclick: toggleCommentMode, "aria-label": "Comment mode", "aria-pressed": String(commentMode), title: "Comment mode (Ctrl+Option+C)" }, commentMode ? "tap anything to add a note…" : "comment mode"),
-        hasChoices(document) ? el("button", { type: "button", class: "vd-accept-action", "aria-label": "Accept all recommendations", title: "Accept all recommendations", onclick: () => acceptAll(document) }, "accept all recommendations") : "",
+        el("button", { type: "button", class: `vd-toggle${commentMode ? " vd-on" : ""}`, onclick: toggleCommentMode, "aria-label": "Comment mode", "aria-pressed": String(commentMode), title: "Comment mode (Ctrl+Option+C)" }, commentMode ? "tap to add a note…" : "comment mode"),
+        hasChoices(document) ? el("button", { type: "button", class: "vd-accept-action", "aria-label": "Accept all recommendations", title: "Accept all recommendations", onclick: () => acceptAll(document) }, "accept all") : "",
         closed ? "" : done
           ? el("button", { type: "button", class: "vd-reopen-action", "aria-label": "Reopen", title: "Reopen review", onclick: () => put({ status: "open" }) }, "reopen")
           : questions.length

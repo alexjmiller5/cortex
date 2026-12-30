@@ -572,7 +572,7 @@ def test_a_page_with_nothing_to_answer_offers_got_it(server, tmp_path):
     review = publish(base, files={"index.html": INFO_PAGE})
     result = browser_result(review["url"], tmp_path, 8000)
     assert "Got it" in result["buttons"] and "Done" not in result["buttons"]
-    assert "accept all recommendations" not in result["buttons"]
+    assert "accept all" not in result["buttons"]
     assert result["status"].startswith("nothing to answer")
     assert result["sectionButtons"] == 0
     assert result["after"] == "done"
@@ -1062,7 +1062,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  while(!frame.contentDocument?.querySelector('.vd-bar')) await pause(50);
  const d=frame.contentDocument,w=frame.contentWindow,p=d.querySelector('.vd-bar');
  const toggle=d.querySelector('#vd-pane-toggle[data-action=toggle-review-controls]');
- const bounds=()=>{const r=p.getBoundingClientRect(),c=d.querySelector('#reading').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,contentWidth:c.width,contentRight:c.right,contentBottom:c.bottom,scrollWidth:d.documentElement.scrollWidth}};
+ const bounds=()=>{const o=p.getBoundingClientRect(),h=p.querySelector('.vd-pane-head').getBoundingClientRect(),q=p.querySelector('.vd-row').getBoundingClientRect(),r=w.innerWidth<1024?{x:h.x,y:h.y,width:q.width,height:q.bottom-h.y,right:q.right,bottom:q.bottom}:o,c=d.querySelector('#reading').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,contentWidth:c.width,contentRight:c.right,contentBottom:c.bottom,scrollWidth:d.documentElement.scrollWidth}};
  const result={viewport:[w.innerWidth,w.innerHeight],expanded:bounds(),toggle:!!toggle,label:toggle?.getAttribute('aria-label'),controls:toggle?.getAttribute('aria-controls')};
  if(!toggle){document.body.dataset.result=JSON.stringify(result);return;}
  const note=d.querySelector('.vd-general');note.value='Retain collapse note';note.dispatchEvent(new Event('input'));
@@ -1132,9 +1132,9 @@ def test_review_controls_collapse_and_leave_full_reading_space(
     assert all(
         i["label"] and i["title"] and i["font"] == "0px" and i["mask"] != "none" for i in icons
     )
-    assert all(abs(i["x"] - icons[0]["x"]) < 2 for i in icons)
-    assert all(b["y"] >= a["y"] + a["height"] for a, b in pairwise(icons))
     if width >= 1024:
+        assert all(abs(i["x"] - icons[0]["x"]) < 2 for i in icons)
+        assert all(b["y"] >= a["y"] + a["height"] for a, b in pairwise(icons))
         assert 280 <= expanded["width"] <= 384
         assert collapsed["width"] == 56
         assert collapsed["contentWidth"] > expanded["contentWidth"] + 200
@@ -1142,9 +1142,49 @@ def test_review_controls_collapse_and_leave_full_reading_space(
         assert width - 48 <= expanded["width"] <= width
     if width < 1024:
         assert abs(collapsed["contentWidth"] - expanded["contentWidth"]) < 2
-        assert collapsed["width"] == 56
+        assert all(i["y"] == icons[0]["y"] for i in icons)
     state = httpx.get(f"{base}/api/reviews/{child['id']}").json()
     assert state["general"] == "Retain collapse note"
+
+
+PINNED_ACTIONS_DRIVER = rb"""<html><body style="margin:0"><iframe src="CHILD" style="border:0;width:375px;height:700px"></iframe><script>
+const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\d+/,'wait=0'),o);
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const f=document.querySelector('iframe'),feed=FEED;
+ while(!f.contentDocument?.querySelector(feed?'[data-feed-fold=expand]':'.vd-bar .vd-row'))await pause(30);
+ const d=f.contentDocument,w=f.contentWindow;
+ if(feed){d.querySelector('[data-feed-fold=expand]').click();while(!d.querySelector('.vd-feed-sidebar .vd-bar .vd-row'))await pause(30);}
+ while(d.documentElement.scrollHeight<1800)await pause(30);
+ const shown=()=>[...d.querySelectorAll('.vd-bar .vd-row button')].every(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=w.innerHeight&&d.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b;});
+ const rowHeight=()=>d.querySelector('.vd-bar .vd-row').getBoundingClientRect().height;
+ const top=shown(),height=rowHeight();
+ w.scrollTo(0,500);await pause(100);const middle=shown();
+ d.querySelector('.vd-bar .vd-toggle').click();const commentScroll=w.scrollY,commentMode=d.querySelector('.vd-bar .vd-toggle').getAttribute('aria-pressed'),commentHeight=rowHeight();d.querySelector('.vd-bar .vd-toggle').click();
+ w.scrollTo(0,d.documentElement.scrollHeight);await pause(100);const end=shown();
+ const notes=d.querySelector('.vd-general').getBoundingClientRect(),row=d.querySelector('.vd-bar .vd-row').getBoundingClientRect();
+ document.body.dataset.result=JSON.stringify({top,middle,end,commentMode,commentScroll,height,commentHeight,notesClear:notes.bottom<=row.top,overflow:d.documentElement.scrollWidth>w.innerWidth});
+})().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
+</script></body></html>"""
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome or Chromium")
+@pytest.mark.parametrize("feed", [False, True])
+def test_mobile_actions_stay_pinned_while_scrolling(server, tmp_path, feed):
+    base, _ = server
+    content = b"""<html><body><main style="min-height:1800px"><p data-item="q" data-choices="yes|no">Question</p></main>
+<script>const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\\d+/,'wait=0'),o);</script></body></html>"""
+    child = publish(base, files={"index.html": content})
+    page = PINNED_ACTIONS_DRIVER.replace(
+        b"CHILD", b"/feed" if feed else child["url"].encode()
+    ).replace(b"FEED", b"true" if feed else b"false")
+    driver = publish(base, files={"index.html": page})
+    httpx.post(f"{base}/api/reviews/{driver['id']}/close")
+    result = browser_result(driver["url"], tmp_path, 5000)
+    assert result.get("top") and result["middle"] and result["end"], result
+    assert result["commentMode"] == "true" and result["commentScroll"] == 500, result
+    assert result["height"] == result["commentHeight"] <= 72, result
+    assert result["notesClear"] and not result["overflow"], result
 
 
 CLOSE_ATTEMPT_PAGE = rb"""<html><body><p data-item="q" data-input="Answer">Question</p>
@@ -1513,7 +1553,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  a.contentWindow.fetch=(url,opts)=>{if(opts?.method==='PUT'&&JSON.parse(opts.body).status==='done'&&failDone){failDone=false;return Promise.resolve(new a.contentWindow.Response('{}',{status:503}));}if(String(url).endsWith('/state')&&opts?.method==='PUT'&&!JSON.parse(opts.body).status){started();return new Promise(resolve=>release=()=>resolve(fail?new a.contentWindow.Response('{}',{status:503}):real(url,opts)));}return real(url,opts)};
  input(a.verdictControls,'.vd-general','Retryable feed note');await startedSave;
  a.verdictControls.querySelector('#vd-pane-toggle').click();
- const notesHidden=getComputedStyle(a.verdictControls.querySelector('.vd-general')).display==='none';const actions=[...a.verdictControls.querySelectorAll('.vd-pane-body button')].filter(x=>['comment mode','accept all recommendations','Done'].includes(x.textContent));const actionsVisible=actions.length===3&&actions.every(x=>x.getBoundingClientRect().height>0);actions.find(x=>x.textContent==='comment mode').click();const commentScoped=ad.body.classList.contains('vd-comment-mode')&&!bd.body.classList.contains('vd-comment-mode');actions.find(x=>x.textContent==='comment mode').click();actions.find(x=>x.textContent==='accept all recommendations').click();
+ const notesHidden=getComputedStyle(a.verdictControls.querySelector('.vd-general')).display==='none';const actions=[...a.verdictControls.querySelectorAll('.vd-pane-body button')].filter(x=>['comment mode','accept all','Done'].includes(x.textContent));const actionsVisible=actions.length===3&&actions.every(x=>x.getBoundingClientRect().height>0);actions.find(x=>x.textContent==='comment mode').click();const commentScoped=ad.body.classList.contains('vd-comment-mode')&&!bd.body.classList.contains('vd-comment-mode');actions.find(x=>x.textContent==='comment mode').click();actions.find(x=>x.textContent==='accept all').click();
  const send=()=>{a.verdictControls.querySelector('.vd-primary').click();d.querySelector('.vd-confirm .vd-primary').click()};
  send();await pause(50);const pendingPresent=d.querySelectorAll('.vd-feed-post').length===3;release();await pause(100);
  const failedPresent=d.querySelectorAll('.vd-feed-post').length===3&&a.verdictControls.querySelector('.vd-general').value==='Retryable feed note'&&!a.verdictControls.querySelector('.vd-general').disabled;
@@ -1675,7 +1715,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  select(a);await pause(100);const retained=sidebar.querySelector('.vd-general')===box&&box.value==='First retained sidebar note';
  const fold=a.closest('article').querySelector('.vd-post-toggle');sidebar.querySelector('.vd-general').focus();fold.focus();await pause(100);const beforeFold={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const folded=a.hidden&&title()===first&&Math.abs(w.scrollY-beforeFold.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-beforeFold.top)<1;const collapsedPosition={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const expandedInPlace=!a.hidden&&Math.abs(w.scrollY-collapsedPosition.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-collapsedPosition.top)<1;select(a);await pause(100);
  const scrollTarget=b.closest('article');box.blur();scrollTarget.scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(150);const follows=title()===second,followScroll=w.scrollY,followTitle=title(),followBounds=b.closest('article').getBoundingClientRect().top;
- select(a);await pause(100);const full=d.querySelector('.vd-index').getBoundingClientRect(),rail=sidebar.getBoundingClientRect();const oldControls=a.verdictControls;a.contentWindow.location.reload();for(let i=0;i<60&&a.verdictControls===oldControls;i++)await pause(30);const reloadedControls=sidebar.querySelectorAll('.vd-bar').length;const mobilePlacement=sidebar.previousElementSibling===a.closest('article');let mobileStable=true;if(w.innerWidth<1024){sidebar.scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(100);mobileStable=title()===first;select(a);}
+ select(a);await pause(100);const full=d.querySelector('.vd-index').getBoundingClientRect(),rail=sidebar.getBoundingClientRect();const oldControls=a.verdictControls;a.contentWindow.location.reload();for(let i=0;i<60&&a.verdictControls===oldControls;i++)await pause(30);const reloadedControls=sidebar.querySelectorAll('.vd-bar').length;const mobilePlacement=sidebar.parentNode===a.closest('article');let mobileStable=true;if(w.innerWidth<1024){sidebar.querySelector('.vd-pane-head').scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(100);mobileStable=title()===first;select(a);}
  const real=a.contentWindow.fetch.bind(a.contentWindow);let releaseDone;a.contentWindow.fetch=(u,o)=>o?.method==='PUT'&&JSON.parse(o.body).status==='done'?new Promise(resolve=>releaseDone=()=>resolve(real(u,o))):real(u,o);
  sidebar.querySelector('.vd-submit-action').click();d.querySelector('.vd-confirm .vd-primary').click();for(let i=0;i<40&&!releaseDone;i++)await pause(20);select(b);other.focus();other.value='Second note during unrelated completion';other.dispatchEvent(new Event('input'));releaseDone();await pause(200);const unrelatedFocus=d.activeElement===other;
  const lastFold=b.closest('article').querySelector('.vd-post-toggle');other.blur();w.scrollTo(0,b.closest('article').offsetTop);await pause(50);lastFold.focus();const lastBefore={scroll:w.scrollY,top:lastFold.getBoundingClientRect().top,height:b.style.height};lastFold.click();resizeCallbacks.get(b.contentDocument.body)();await pause(100);const hiddenHeightRetained=b.style.height===lastBefore.height;const lastStable=b.hidden&&Math.abs(w.scrollY-lastBefore.scroll)<1&&Math.abs(lastFold.getBoundingClientRect().top-lastBefore.top)<1;lastFold.click();await pause(100);const lastExpandStable=!b.hidden&&Math.abs(w.scrollY-lastBefore.scroll)<1&&Math.abs(lastFold.getBoundingClientRect().top-lastBefore.top)<1;select(b);await pause(50);
