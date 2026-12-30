@@ -187,15 +187,14 @@ Re-renders after an autosave must never detach the text box being typed in
 (`rebuild` in `verdict.js`).
 
 Review controls occupy a full-height 20rem column on the right at widths of
-at least 64rem. The page reserves that column so content cannot sit under it. Smaller views place the title, status and
-general notes in normal flow below the content and keep only the action row pinned to
-the bottom of the screen (`position: sticky`; the pane wrappers are `display: contents`
-there, so measure their children, never the wrappers). The disclosure arrow
-collapses to a 3.5rem rail (a row of icon buttons on smaller views), frees reading space, and keeps Comment mode, available
+at least 64rem. The page reserves that column so content cannot sit under it. Smaller views pin the whole pane
+(title, status, width toggle, notes and actions) to the bottom of the screen with
+`position: sticky`, so it never covers the end of the content. The disclosure arrow
+collapses to a 3.5rem rail (a one-line strip of icon buttons on smaller views), frees reading space, and keeps Comment mode, available
 recommendation actions and Done/Got it as Tabler icon buttons, stacked vertically in the rail.
 Each action retains an accessible label and hover title; the expand button persists. Collapse state is per page, without stored preferences. Resizing
 and autosave preserve the existing general-notes textarea; a failed save expands
-the controls to show retry feedback. Apart from the pinned action row, controls never overlay the page content. The stable toggle is
+the controls to show retry feedback. Apart from the pinned pane on smaller views, controls never overlay the page content. The stable toggle is
 `button#vd-pane-toggle[data-action="toggle-review-controls"]`; clicking it only
 expands/collapses controls. It exposes `aria-controls="vd-pane-body"`, boolean
 `aria-expanded`, and an action label of "Expand review controls" or
@@ -235,8 +234,8 @@ assets, selectors, comments and save queues remain isolated in that frame.
 One shared right sidebar shows the controls of the review currently in view.
 Question and element note editors open as a fixed bottom banner in the outer
 Feed window, retaining their originating review's save and keyboard handlers.
-On narrow screens it sits at the end of that active post, whose action row stays
-pinned while any of the post is on screen.
+On narrow screens it sits at the end of that active post, whose pane stays
+pinned (the sidebar is `display: contents` there: measure the pane, not the sidebar) while any of the post is on screen.
 Its existing controls node moves between its frame and the sidebar, preserving
 listeners and the notes textarea. Focused notes keep their review active while
 typing; selecting another review is explicit. Jump to review navigates to an

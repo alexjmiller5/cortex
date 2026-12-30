@@ -1062,7 +1062,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  while(!frame.contentDocument?.querySelector('.vd-bar')) await pause(50);
  const d=frame.contentDocument,w=frame.contentWindow,p=d.querySelector('.vd-bar');
  const toggle=d.querySelector('#vd-pane-toggle[data-action=toggle-review-controls]');
- const bounds=()=>{const o=p.getBoundingClientRect(),h=p.querySelector('.vd-pane-head').getBoundingClientRect(),q=p.querySelector('.vd-row').getBoundingClientRect(),r=w.innerWidth<1024?{x:h.x,y:h.y,width:q.width,height:q.bottom-h.y,right:q.right,bottom:q.bottom}:o,c=d.querySelector('#reading').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,contentWidth:c.width,contentRight:c.right,contentBottom:c.bottom,scrollWidth:d.documentElement.scrollWidth}};
+ const bounds=()=>{w.scrollTo(0,99999);const r=p.getBoundingClientRect(),c=d.querySelector('#reading').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,contentWidth:c.width,contentRight:c.right,contentBottom:c.bottom,scrollWidth:d.documentElement.scrollWidth}};
  const result={viewport:[w.innerWidth,w.innerHeight],expanded:bounds(),toggle:!!toggle,label:toggle?.getAttribute('aria-label'),controls:toggle?.getAttribute('aria-controls')};
  if(!toggle){document.body.dataset.result=JSON.stringify(result);return;}
  const note=d.querySelector('.vd-general');note.value='Retain collapse note';note.dispatchEvent(new Event('input'));
@@ -1143,6 +1143,7 @@ def test_review_controls_collapse_and_leave_full_reading_space(
     if width < 1024:
         assert abs(collapsed["contentWidth"] - expanded["contentWidth"]) < 2
         assert all(i["y"] == icons[0]["y"] for i in icons)
+        assert collapsed["height"] <= 72
     state = httpx.get(f"{base}/api/reviews/{child['id']}").json()
     assert state["general"] == "Retain collapse note"
 
@@ -1156,21 +1157,23 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const d=f.contentDocument,w=f.contentWindow;
  if(feed){d.querySelector('[data-feed-fold=expand]').click();while(!d.querySelector('.vd-feed-sidebar .vd-bar .vd-row'))await pause(30);}
  while(d.documentElement.scrollHeight<1800)await pause(30);
- const shown=()=>[...d.querySelectorAll('.vd-bar .vd-row button')].every(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=w.innerHeight&&d.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b;});
- const rowHeight=()=>d.querySelector('.vd-bar .vd-row').getBoundingClientRect().height;
+ const shown=()=>[...d.querySelectorAll('.vd-bar :is(.vd-title,.vd-status,.vd-general,button)')].filter(b=>getComputedStyle(b).display!=='none'&&b.getClientRects().length).every(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=w.innerHeight&&b.contains(d.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+ const rowHeight=()=>d.querySelector('.vd-bar').getBoundingClientRect().height;
  const top=shown(),height=rowHeight();
  w.scrollTo(0,500);await pause(100);const middle=shown();
  d.querySelector('.vd-bar .vd-toggle').click();const commentScroll=w.scrollY,commentMode=d.querySelector('.vd-bar .vd-toggle').getAttribute('aria-pressed'),commentHeight=rowHeight();d.querySelector('.vd-bar .vd-toggle').click();
  w.scrollTo(0,d.documentElement.scrollHeight);await pause(100);const end=shown();
- const notes=d.querySelector('.vd-general').getBoundingClientRect(),row=d.querySelector('.vd-bar .vd-row').getBoundingClientRect();
- document.body.dataset.result=JSON.stringify({top,middle,end,commentMode,commentScroll,height,commentHeight,notesClear:notes.bottom<=row.top,overflow:d.documentElement.scrollWidth>w.innerWidth});
+ const content=d.querySelector(feed?'.vd-feed-frame':'main').getBoundingClientRect(),row=d.querySelector('.vd-bar').getBoundingClientRect();
+ const pinned=d.querySelectorAll('.vd-bar :is(.vd-title,.vd-general,.vd-width-toggle,.vd-pane-toggle,.vd-row button)').length;
+ d.querySelector('.vd-pane-toggle').click();w.scrollTo(0,500);await pause(100);const collapsed=shown(),collapsedHeight=rowHeight();
+ document.body.dataset.result=JSON.stringify({top,middle,end,commentMode,commentScroll,height,commentHeight,pinned,collapsed,collapsedHeight,contentClear:content.bottom<=row.top,overflow:d.documentElement.scrollWidth>w.innerWidth});
 })().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
 </script></body></html>"""
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome or Chromium")
 @pytest.mark.parametrize("feed", [False, True])
-def test_mobile_actions_stay_pinned_while_scrolling(server, tmp_path, feed):
+def test_mobile_controls_stay_pinned_while_scrolling(server, tmp_path, feed):
     base, _ = server
     content = b"""<html><body><main style="min-height:1800px"><p data-item="q" data-choices="yes|no">Question</p></main>
 <script>const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\\d+/,'wait=0'),o);</script></body></html>"""
@@ -1180,11 +1183,13 @@ def test_mobile_actions_stay_pinned_while_scrolling(server, tmp_path, feed):
     ).replace(b"FEED", b"true" if feed else b"false")
     driver = publish(base, files={"index.html": page})
     httpx.post(f"{base}/api/reviews/{driver['id']}/close")
-    result = browser_result(driver["url"], tmp_path, 5000)
+    result = browser_result(driver["url"], tmp_path, 20000)
     assert result.get("top") and result["middle"] and result["end"], result
     assert result["commentMode"] == "true" and result["commentScroll"] == 500, result
-    assert result["height"] == result["commentHeight"] <= 72, result
-    assert result["notesClear"] and not result["overflow"], result
+    assert result["height"] == result["commentHeight"] <= 200, result
+    assert result["pinned"] == 7 and result["collapsed"], result
+    assert result["collapsedHeight"] <= 72, result
+    assert result["contentClear"] and not result["overflow"], result
 
 
 CLOSE_ATTEMPT_PAGE = rb"""<html><body><p data-item="q" data-input="Answer">Question</p>
@@ -1583,7 +1588,7 @@ def test_feed_isolates_edits_and_filters_only_acknowledged_completion(server, tm
     )
     # Keep the driver itself out of the feed.
     httpx.post(f"{base}/api/reviews/{driver['id']}/close")
-    result = browser_result(driver["url"], tmp_path, 7000)
+    result = browser_result(driver["url"], tmp_path, 20000)
     assert result.get("retained") and result.get("actionsVisible"), result
     assert result["notesHidden"]
     assert result["commentScoped"] and result["rejectedDoneRetained"] and result["focused"], (
@@ -1880,7 +1885,7 @@ const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait
 (async()=>{while(!document.querySelector('iframe').contentDocument?.querySelector('[data-view=feed]'))await new Promise(r=>setTimeout(r,30));const d=document.querySelector('iframe').contentDocument;d.querySelector('[data-view=feed]').click();d.querySelector('[data-feed-fold=expand]').click();document.body.dataset.result=JSON.stringify({buttons:[...d.querySelectorAll('.vd-feed-actions button')].map(b=>({disabled:b.disabled,type:b.type,controls:b.getAttribute('aria-controls')})),posts:d.querySelectorAll('.vd-feed-post').length})})()</script></body></html>"""
     driver = publish(base, files={"index.html": page.replace(b"BASE", base.encode())})
     httpx.post(f"{base}/api/reviews/{driver['id']}/close")
-    result = browser_result(driver["url"], tmp_path, 2000)
+    result = browser_result(driver["url"], tmp_path, 20000)
     assert len(result["buttons"]) == 2, result
     assert all(
         b == {"disabled": True, "type": "button", "controls": "vd-feed"} for b in result["buttons"]

@@ -169,16 +169,23 @@ html:has(.vd-index) { overflow-y: scroll; }
 .vd-send-shortcut::after { content: "↵"; margin-left: .6em; opacity: .7; font-size: .85em; }
 .vd-collapsed .vd-send-shortcut::after { display: none; }
 
-/* Below 64rem the pane sits after the content and only its action row stays
-   pinned. Without boxes of their own, the pane wrappers let the row stick for
-   the whole review (or, in Feed, the whole post). */
+/* Below 64rem the whole pane stays pinned to the bottom, for as long as the
+   review (or, in Feed, its post) is on screen. The sidebar has no box of its
+   own there, so the pane sticks within the post. */
 @media (max-width: 63.999rem) {
-  html:has(.vd-bar) { scroll-padding-bottom: 5rem; }
-  .vd-feed-sidebar, aside.vd-bar, .vd-bar .vd-pane-body { display: contents; }
-  .vd-bar .vd-pane-head { margin-top: 1.5rem; padding-top: .6rem; border-top: 1px solid var(--vd-line); font: 14px system-ui, sans-serif; }
-  .vd-bar .vd-general { margin-top: .75rem; }
-  .vd-feed-sidebar .vd-feed-jump { display: block; width: 100%; margin: 1.5rem 0 0; }
-  .vd-bar .vd-row { position: sticky; bottom: 0; z-index: 9999; flex-flow: row nowrap; justify-content: space-between; margin-top: .75rem;
-    padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); background: var(--vd-bg); border-top: 1px solid var(--vd-line); }
+  html:has(.vd-bar) { scroll-padding-bottom: 13rem; }
+  html:has(.vd-bar.vd-collapsed) { scroll-padding-bottom: 5rem; }
+  .vd-feed-sidebar { display: contents; }
+  .vd-feed-sidebar .vd-feed-jump { width: 100%; margin: 1.5rem 0 0; }
+  .vd-review > .vd-bar, .vd-feed-sidebar .vd-bar { position: sticky; bottom: 0; width: 100%; margin: 1.5rem 0 0;
+    padding: .6rem 0 calc(.6rem + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--vd-line); box-shadow: none; }
+  .vd-bar .vd-pane-head { align-items: center; }
+  .vd-bar:not(.vd-collapsed) .vd-pane-heading { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; row-gap: 0; align-items: center; }
+  .vd-bar .vd-width-toggle { grid-area: 1 / 2 / 3 / 3; align-self: center; min-height: 2.75rem; }
+  .vd-bar .vd-pane-body { gap: .5rem; }
+  .vd-bar .vd-general { min-height: 2.75rem; height: 2.75rem; }
+  .vd-bar .vd-row { flex-flow: row nowrap; justify-content: space-between; }
   .vd-bar .vd-row > button { min-height: 2.75rem; white-space: nowrap; }
+  .vd-bar.vd-collapsed { flex-direction: row-reverse; align-items: center; gap: .75rem; }
+  .vd-bar.vd-collapsed .vd-pane-body { flex: 1; align-items: stretch; }
 }
