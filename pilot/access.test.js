@@ -16,12 +16,12 @@ test("protects everything unless Access supplies the configured identity", async
     undefined, identity({ email: env.REVIEWER_EMAIL }, "other"),
     identity({ email: "other@example.test" }), identity({ service_token_id: env.CLI_CLIENT_ID }),
   ]) {
-    expect(await permits(env, denied, "GET", "/_verdict/verdict.js")).toBe(false);
+    expect(await permits(env, denied, "GET", "/_cortex/cortex.js")).toBe(false);
   }
 });
 
 test("allows the reviewer to view and answer and the CLI to publish and receive", async () => {
-  expect(await permits(env, browser, "GET", "/_verdict/verdict.js")).toBe(true);
+  expect(await permits(env, browser, "GET", "/_cortex/cortex.js")).toBe(true);
   expect(await permits(env, browser, "PUT", "/api/reviews/" + id + "/state")).toBe(true);
   expect(await permits(env, browser, "POST", "/api/reviews")).toBe(false);
   expect(await permits(env, caller, "POST", "/api/reviews")).toBe(true);

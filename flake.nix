@@ -1,5 +1,5 @@
 {
-  description = "Verdict: review pages an agent publishes and a person answers in the browser";
+  description = "Cortex: review pages an agent publishes and a person answers in the browser";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -43,15 +43,15 @@
     {
       # The server and the agent CLI as one self-contained venv in the store.
       packages = forAllSystems (pkgs: {
-        default = (mkPythonSet pkgs).mkVirtualEnv "verdict-env" workspace.deps.default;
+        default = (mkPythonSet pkgs).mkVirtualEnv "cortex-env" workspace.deps.default;
       });
 
       darwinModules.default = import ./nix/darwin.nix self;
       homeModules.default = import ./nix/home.nix self;
 
       checks = forAllSystems (pkgs: {
-        cli = pkgs.runCommand "verdict-cli" { } ''
-          ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/verdict --help
+        cli = pkgs.runCommand "cortex-cli" { } ''
+          ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/cortex --help
           touch $out
         '';
       });

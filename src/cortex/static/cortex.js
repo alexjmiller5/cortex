@@ -1,4 +1,4 @@
-/* Verdict client: turns a published page into a review form.
+/* Cortex client: turns a published page into a review form.
  *
  * Page contract (what the agent writes):
  *   [data-item="id"]                   something to answer or annotate
@@ -83,11 +83,11 @@
       widthToggle.textContent = wide ? "Centered view" : "Full width";
       widthToggle.setAttribute("aria-label", wide ? "Use centered layout" : "Use full width layout");
       widthToggle.setAttribute("aria-pressed", String(wide));
-      try { localStorage.setItem("verdict:full-width", String(wide)); } catch {}
-      feed.querySelectorAll("iframe").forEach((f) => f.verdictSetWidth?.(wide));
+      try { localStorage.setItem("cortex:full-width", String(wide)); } catch {}
+      feed.querySelectorAll("iframe").forEach((f) => f.cortexSetWidth?.(wide));
     };
     let initialWide = true;
-    try { initialWide = localStorage.getItem("verdict:full-width") !== "false"; } catch {}
+    try { initialWide = localStorage.getItem("cortex:full-width") !== "false"; } catch {}
     applyWidth(initialWide);
     const syncRail = () => {
       const collapsed = !!sidebar.querySelector(".vd-bar.vd-collapsed");
@@ -96,11 +96,11 @@
     };
     const activate = (post) => {
       const previous = activePost?.querySelector("iframe");
-      if (previous && previous !== post?.querySelector("iframe") && previous.verdictControls) previous.contentDocument.body.append(previous.verdictControls);
+      if (previous && previous !== post?.querySelector("iframe") && previous.cortexControls) previous.contentDocument.body.append(previous.cortexControls);
       activePost = post;
       if (post && innerWidth < 1024) post.append(sidebar);
       else if (sidebar.parentNode !== document.body) document.body.append(sidebar);
-      const frame = post?.querySelector("iframe"), controls = frame?.verdictControls;
+      const frame = post?.querySelector("iframe"), controls = frame?.cortexControls;
       sidebar.querySelectorAll(".vd-bar").forEach((node) => { if (node !== controls) node.remove(); });
       if (controls && controls.parentNode !== sidebar) sidebar.append(controls);
       sidebar.hidden = !controls || feed.hidden;
@@ -132,10 +132,10 @@
     document.addEventListener("focusin", (event) => { if (sidebar.contains(event.target)) feedFocus = event.target; });
     document.addEventListener("keydown", (e) => {
       if (feed.hidden || document.querySelector(".vd-confirm[open]")) return;
-      activePost?.querySelector("iframe").verdictKey?.(e);
+      activePost?.querySelector("iframe").cortexKey?.(e);
     });
     document.addEventListener("keyup", (e) => {
-      feed.querySelectorAll("iframe").forEach((frame) => frame.verdictKeyUp?.(e));
+      feed.querySelectorAll("iframe").forEach((frame) => frame.cortexKeyUp?.(e));
     });
     const emptyFeed = () => {
       const hasPosts = !!feed.querySelector(".vd-feed-post");
@@ -168,12 +168,12 @@
       }, "Expand");
       frame.id = `vd-post-${row.dataset.review}`;
       post.append(el("h2", {}, title, fold), frame);
-      frame.addEventListener("verdict:controls", () => {
-        frame.verdictSetWidth?.(index.classList.contains("vd-full-width"));
+      frame.addEventListener("cortex:controls", () => {
+        frame.cortexSetWidth?.(index.classList.contains("vd-full-width"));
         if (!frame.hidden && (!activePost || activePost === post)) activate(post);
       });
-      frame.addEventListener("verdict:controls-change", syncRail);
-      frame.addEventListener("verdict:width", (event) => applyWidth(event.detail.wide));
+      frame.addEventListener("cortex:controls-change", syncRail);
+      frame.addEventListener("cortex:width", (event) => applyWidth(event.detail.wide));
       frame.addEventListener("load", () => {
         const body = frame.contentDocument?.body;
         if (!body) return;
@@ -191,7 +191,7 @@
         frame.addEventListener("load", () => observer.disconnect(), { once: true });
         resize();
       });
-      frame.addEventListener("verdict:completed", (event) => {
+      frame.addEventListener("cortex:completed", (event) => {
         const wasActive = post === activePost;
         if (wasActive) activate(null);
         post.remove();
@@ -292,7 +292,7 @@
           try {
             const post = feed.querySelector(`[data-review="${row.dataset.review}"]`);
             const frame = post?.querySelector("iframe");
-            if (frame && action === "close") await frame.verdictClose();
+            if (frame && action === "close") await frame.cortexClose();
             else {
               const r = await fetch(`/api/reviews/${row.dataset.review}/${action}`, { method: "POST" });
               if (!r.ok) throw new Error(`request failed: ${r.status}`);
@@ -331,7 +331,7 @@
   const requiredItems = () => answerable().filter((item) => !("optional" in item.dataset));
   const hasChoices = (scope) => !!scope.querySelector("[data-item][data-choices]");
   let loadedRevision = null;
-  // `verdict update` replaced the page: show the new one (answers are kept server-side)
+  // `cortex update` replaced the page: show the new one (answers are kept server-side)
   const replaced = (s) => loadedRevision !== null && s.revision !== loadedRevision;
   const multiple = (item) => "multiple" in item.dataset;
   const defaultFor = (item) => {
@@ -601,7 +601,7 @@
 
   let bar, statusEl, general, paneBody, paneToggle, widthToggle;
   let fullWidth = true;
-  try { fullWidth = localStorage.getItem("verdict:full-width") !== "false"; } catch {}
+  try { fullWidth = localStorage.getItem("cortex:full-width") !== "false"; } catch {}
   const setWidth = (wide) => {
     fullWidth = wide;
     document.body.classList.toggle("vd-full-width", wide);
@@ -619,10 +619,10 @@
     document.body.classList.toggle("vd-pane-collapsed", collapsed);
     paneToggle.setAttribute("aria-expanded", String(!collapsed));
     paneToggle.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} review controls`);
-    feedFrame?.dispatchEvent(new CustomEvent("verdict:controls-change"));
+    feedFrame?.dispatchEvent(new CustomEvent("cortex:controls-change"));
   };
   const status = (text) => { if (statusEl) statusEl.textContent = text; };
-  // An agent waiting on this review heartbeats as a waiter (`verdict wait`).
+  // An agent waiting on this review heartbeats as a waiter (`cortex wait`).
   const listening = () => (state.waiters || []).some((w) => Date.now() - Date.parse(w.seen) < 120000);
   const confirmDone = () => {
     const left = requiredItems().filter((i) => !isAnswered(i)).length;
@@ -652,7 +652,7 @@
       if (state.status === "open" && feedback) status(feedback);
     }
     if (sent) collapsePane(false);
-    if (sent && feedFrame) feedFrame.dispatchEvent(new CustomEvent("verdict:completed", { detail: { status: state.status } }));
+    if (sent && feedFrame) feedFrame.dispatchEvent(new CustomEvent("cortex:completed", { detail: { status: state.status } }));
     // Only a locally acknowledged submission may close its own top-level tab.
     if (sent && window.top === window.self) {
       try { window.close(); } catch {}
@@ -681,8 +681,8 @@
       }, el("span", { class: "vd-pane-arrow", "aria-hidden": "true" }));
       statusEl = el("span", { class: "vd-status" });
       widthToggle = el("button", { type: "button", class: "vd-width-toggle", onclick: () => {
-        if (feedFrame) feedFrame.dispatchEvent(new CustomEvent("verdict:width", { detail: { wide: !fullWidth } }));
-        else { setWidth(!fullWidth); try { localStorage.setItem("verdict:full-width", String(fullWidth)); } catch {} }
+        if (feedFrame) feedFrame.dispatchEvent(new CustomEvent("cortex:width", { detail: { wide: !fullWidth } }));
+        else { setWidth(!fullWidth); try { localStorage.setItem("cortex:full-width", String(fullWidth)); } catch {} }
       } });
       setWidth(fullWidth);
       bar.append(el("div", { class: "vd-pane-head" },
@@ -690,9 +690,9 @@
       document.body.classList.add("vd-review");
       document.body.append(bar);
       if (feedFrame) {
-        feedFrame.verdictControls = bar;
-        feedFrame.verdictSetWidth = setWidth;
-        feedFrame.dispatchEvent(new CustomEvent("verdict:controls"));
+        feedFrame.cortexControls = bar;
+        feedFrame.cortexSetWidth = setWidth;
+        feedFrame.dispatchEvent(new CustomEvent("cortex:controls"));
       }
     }
     const done = state.status === "done";
@@ -727,7 +727,7 @@
     renderBar();
     document.body.classList.toggle("vd-done", state.status !== "open");
     if (feedFrame && state.status !== "open" && !finishing && !saving && !Object.keys(pending).length) {
-      feedFrame.dispatchEvent(new CustomEvent("verdict:completed", { detail: { status: state.status } }));
+      feedFrame.dispatchEvent(new CustomEvent("cortex:completed", { detail: { status: state.status } }));
     }
     [...document.querySelectorAll(".vd-slot button, .vd-slot textarea, .vd-pin"), ...bar.querySelectorAll("button, textarea")].forEach((control) => { control.disabled = finishing; });
   };
@@ -762,7 +762,7 @@
     }
     state = await r.json();
     loadedRevision = state.revision;
-    if (feedFrame) feedFrame.verdictClose = async () => {
+    if (feedFrame) feedFrame.cortexClose = async () => {
       if (finishing) throw new Error("submission in progress");
       finishing = true; render();
       try {
@@ -779,8 +779,8 @@
     render();
     if (feedFrame) {
       bar.addEventListener("keydown", reviewKey);
-      feedFrame.verdictKey = reviewKey;
-      feedFrame.verdictKeyUp = releaseSubmitKey;
+      feedFrame.cortexKey = reviewKey;
+      feedFrame.cortexKeyUp = releaseSubmitKey;
     }
     // keep in sync when the agent closes it or another device edits. Only a
     // visible tab long-polls: browsers open six connections per host, so polls

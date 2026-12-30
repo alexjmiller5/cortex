@@ -20,13 +20,13 @@ IDPS = [
 def test_access_requires_exactly_one_of_each_browser_provider(providers):
     with pytest.raises(SystemExit, match="identity provider"):
         runpy.run_path(str(PRODUCTION))["access_app"](
-            "worker", "reviewer", "cli", providers, name="Verdict"
+            "worker", "reviewer", "cli", providers, name="Cortex"
         )
 
 
 def test_access_policy_is_restricted_to_one_worker_reviewer_and_cli():
     policy = runpy.run_path(str(PRODUCTION))["access_app"](
-        "worker-id", "reader@example.test", "token-id", IDPS, name="Verdict"
+        "worker-id", "reader@example.test", "token-id", IDPS, name="Cortex"
     )
     assert policy["allowed_idps"] == ["account", "pin"]
     assert policy["session_duration"] == "730h"
@@ -61,25 +61,25 @@ def test_client_enrollment_only_reports_policy_id_and_feeds_secret_on_stdin(monk
         return {"id": "policy-id", "client_id": "client", "client_secret": "fixture-secret"}
 
     monkeypatch.setitem(enroll.__globals__, "service_token", mint)
-    monkeypatch.setenv("VERDICT_PROVISION_TOKEN", "fixture-provision-token")
+    monkeypatch.setenv("CORTEX_PROVISION_TOKEN", "fixture-provision-token")
     receiver = [
         sys.executable,
         "-c",
         (
-            "import json, os, sys; assert 'VERDICT_PROVISION_TOKEN' not in os.environ; "
+            "import json, os, sys; assert 'CORTEX_PROVISION_TOKEN' not in os.environ; "
             "p = json.load(sys.stdin); assert p == "
             '{"CF-Access-Client-Id":"client","CF-Access-Client-Secret":"fixture-secret"}; print(p); print(p, file=sys.stderr)'
         ),
     ]
     report = enroll(None, "account", "mini", receiver)
-    assert report == {"label": "Verdict Mini CLI", "token_id": "policy-id", "delivered": True}
-    assert minted == [("account", "Verdict Mini CLI", "8760h")]
+    assert report == {"label": "Cortex Mini CLI", "token_id": "policy-id", "delivered": True}
+    assert minted == [("account", "Cortex Mini CLI", "8760h")]
     assert capfd.readouterr() == ("", "")
 
 
 def test_staged_access_omits_the_cli_policy():
     policy = runpy.run_path(str(PRODUCTION))["access_app"](
-        "worker-id", "reader@example.test", [], IDPS, name="Verdict", operator="operator-id"
+        "worker-id", "reader@example.test", [], IDPS, name="Cortex", operator="operator-id"
     )
     assert [entry["name"] for entry in policy["policies"]] == ["Reviewer", "Operator"]
 
@@ -89,15 +89,15 @@ def test_production_access_selects_the_captured_id_for_each_named_client():
     select = production.get("select_access_roles")
     assert select is not None
     tokens = [
-        {"id": "m", "name": "Verdict Mini CLI"},
-        {"id": "l", "name": "Verdict Laptop CLI"},
-        {"id": "o", "name": "Verdict Migration Operator"},
+        {"id": "m", "name": "Cortex Mini CLI"},
+        {"id": "l", "name": "Cortex Laptop CLI"},
+        {"id": "o", "name": "Cortex Migration Operator"},
     ]
     assert select(tokens, "production", ("m", "l")) == tokens
     assert select(tokens, "production", staging=True) == tokens[-1:]
     assert select(tokens[:2], "production", staging=True) == []
 
-    with pytest.raises(SystemExit, match="Verdict Mini CLI"):
+    with pytest.raises(SystemExit, match="Cortex Mini CLI"):
         select(tokens, "production", ("l", "m"))
 
 
@@ -110,7 +110,7 @@ def test_access_readback_checks_browser_settings_in_any_provider_order(target, m
         {"name": name, "id": str(i), "client_id": str(i)}
         for i, name in enumerate(production["SERVICE_NAMES"][target])
     ]
-    name = "Verdict" if target == "production" else "Verdict Rehearsal"
+    name = "Cortex" if target == "production" else "Cortex Rehearsal"
     app = production["access_app"](
         "worker",
         "reviewer",
@@ -153,7 +153,7 @@ def test_worker_lookup_finds_dedicated_worker_on_second_page():
 
     def respond(request):
         page = request.url.params.get("page", "1")
-        name = {"1": "other", "2": "verdict"}[page]
+        name = {"1": "other", "2": "cortex"}[page]
         return httpx.Response(
             200,
             json={
@@ -167,4 +167,4 @@ def test_worker_lookup_finds_dedicated_worker_on_second_page():
     with httpx.Client(
         base_url="https://example.test", transport=httpx.MockTransport(respond)
     ) as api:
-        assert production["owned_workers"](api, "/account")["verdict"] == "2"
+        assert production["owned_workers"](api, "/account")["cortex"] == "2"

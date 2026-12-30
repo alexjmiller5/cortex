@@ -1,4 +1,4 @@
-"""Settings from the environment (VERDICT_*), resolved when a command starts."""
+"""Settings from the environment (CORTEX_*), resolved when a command starts."""
 
 import json
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-APP = "verdict"
+APP = "cortex"
 PROXY_HEADERS_COMMAND_TIMEOUT = 5
 
 
@@ -18,15 +18,15 @@ def default_state_dir() -> Path:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="VERDICT_")
+    model_config = SettingsConfigDict(env_prefix="CORTEX_")
 
     # client side: where the agent's CLI sends reviews
     url: str = "http://127.0.0.1:7071"
     proxy_headers: dict[str, str] = Field(default_factory=dict, repr=False)
     # Delay argv parsing until a client needs it, so an explicit direct map takes precedence.
     proxy_headers_command: str | None = Field(default=None, repr=False)
-    # a shell command `publish` runs after publishing, with VERDICT_REVIEW_ID and
-    # VERDICT_REVIEW_URL set (e.g. something that wakes the agent on Done)
+    # a shell command `publish` runs after publishing, with CORTEX_REVIEW_ID and
+    # CORTEX_REVIEW_URL set (e.g. something that wakes the agent on Done)
     publish_hook: str | None = None
     # server side
     bind: str = "127.0.0.1"
@@ -70,5 +70,5 @@ class Settings(BaseSettings):
             ):
                 raise ValueError
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
-            raise SystemExit("verdict: proxy headers command failed") from None
+            raise SystemExit("cortex: proxy headers command failed") from None
         return headers

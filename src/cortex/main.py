@@ -1,4 +1,4 @@
-"""The `verdict` command: the server (`serve`) and the agent-facing client."""
+"""The `cortex` command: the server (`serve`) and the agent-facing client."""
 
 import argparse
 import html
@@ -108,7 +108,7 @@ def warn_stale(http: httpx.Client, settings: Settings) -> None:
     if stale:
         ids = ", ".join(f"{r['id']} ({r['title']})" for r in stale)
         print(
-            f"warning: {len(stale)} stale review(s) still open: {ids}. Run `verdict gc`.",
+            f"warning: {len(stale)} stale review(s) still open: {ids}. Run `cortex gc`.",
             file=sys.stderr,
         )
 
@@ -153,7 +153,7 @@ def update(args, settings: Settings) -> int:
 
 def run_publish_hook(hook: str, review: dict) -> None:
     """Run the configured hook; its output goes to stderr, its failure is only a warning."""
-    env = {**os.environ, "VERDICT_REVIEW_ID": review["id"], "VERDICT_REVIEW_URL": review["url"]}
+    env = {**os.environ, "CORTEX_REVIEW_ID": review["id"], "CORTEX_REVIEW_URL": review["url"]}
     done = subprocess.run(
         hook,
         check=False,
@@ -167,7 +167,7 @@ def run_publish_hook(hook: str, review: dict) -> None:
         print(done.stdout.rstrip(), file=sys.stderr)
     if done.returncode:
         print(
-            f"verdict: publish hook failed (exit {done.returncode}); the review is published",
+            f"cortex: publish hook failed (exit {done.returncode}); the review is published",
             file=sys.stderr,
         )
 
@@ -192,9 +192,9 @@ def wait(args, settings: Settings) -> int:
                 )
             except httpx.TransportError as err:
                 if version == -1:
-                    raise  # never reached it: a wrong VERDICT_URL fails fast (exit 5)
+                    raise  # never reached it: a wrong CORTEX_URL fails fast (exit 5)
                 # it answered before, so this is a restart (a deploy): keep waiting
-                print(f"verdict: server unreachable ({err}), retrying", file=sys.stderr)
+                print(f"cortex: server unreachable ({err}), retrying", file=sys.stderr)
                 time.sleep(min(2.0, remaining))
                 continue
             if r.status_code == 404:
@@ -250,17 +250,17 @@ def close(args, settings: Settings) -> int:
 
 
 def local_wait_pids() -> dict[int, str]:
-    """`verdict wait <id>` processes on this machine, by pid."""
+    """`cortex wait <id>` processes on this machine, by pid."""
     out = subprocess.run(
         ["ps", "-axo", "pid=,command="], check=False, capture_output=True, text=True
     ).stdout
     found = {}
     for line in out.splitlines():
         match = re.match(r"\s*(\d+)\s+(.*)$", line)
-        if match and re.search(r"\bverdict\s+wait\s+(\S+)", match.group(2)):
+        if match and re.search(r"\bcortex\s+wait\s+(\S+)", match.group(2)):
             pid = int(match.group(1))
             if pid != os.getpid():
-                found[pid] = re.search(r"\bverdict\s+wait\s+(\S+)", match.group(2)).group(1)
+                found[pid] = re.search(r"\bcortex\s+wait\s+(\S+)", match.group(2)).group(1)
     return found
 
 
@@ -303,7 +303,7 @@ def serve(args, settings: Settings) -> int:
 
 
 def cli(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="verdict", description=__doc__)
+    parser = argparse.ArgumentParser(prog="cortex", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser(
@@ -355,9 +355,7 @@ def cli(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(fn=gc)
 
-    p = sub.add_parser(
-        "serve", help="run the server (VERDICT_BIND, VERDICT_PORT, VERDICT_STATE_DIR)"
-    )
+    p = sub.add_parser("serve", help="run the server (CORTEX_BIND, CORTEX_PORT, CORTEX_STATE_DIR)")
     p.set_defaults(fn=serve)
 
     p = sub.add_parser("export", help="snapshot an explicitly named, fenced mini store offline")
@@ -390,10 +388,10 @@ def cli(argv: list[str] | None = None) -> int:
     try:
         return args.fn(args, Settings())
     except httpx.HTTPStatusError as err:
-        print(f"verdict: the server refused it ({err.response.text})", file=sys.stderr)
+        print(f"cortex: the server refused it ({err.response.text})", file=sys.stderr)
         return 1
     except httpx.HTTPError as err:
-        print(f"verdict: cannot reach the server ({err})", file=sys.stderr)
+        print(f"cortex: cannot reach the server ({err})", file=sys.stderr)
         return 5
 
 

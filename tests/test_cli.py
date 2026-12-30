@@ -13,10 +13,10 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from verdict.config import Settings
-from verdict.main import cli, client
-from verdict.server import make_server
-from verdict.store import Store
+from cortex.config import Settings
+from cortex.main import cli, client
+from cortex.server import make_server
+from cortex.store import Store
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def base(tmp_path, monkeypatch):
     srv = make_server(Store(tmp_path / "state"), "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}"
-    monkeypatch.setenv("VERDICT_URL", url)
+    monkeypatch.setenv("CORTEX_URL", url)
     yield url
     srv.shutdown()
 
@@ -91,13 +91,13 @@ def test_wait_rides_out_a_server_restart(tmp_path, monkeypatch, capsys):
         port = s.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
     env = os.environ | {
-        "VERDICT_BIND": "127.0.0.1",
-        "VERDICT_PORT": str(port),
-        "VERDICT_STATE_DIR": str(tmp_path / "state"),
+        "CORTEX_BIND": "127.0.0.1",
+        "CORTEX_PORT": str(port),
+        "CORTEX_STATE_DIR": str(tmp_path / "state"),
     }
 
     def serve():
-        proc = subprocess.Popen([sys.executable, "-m", "verdict.main", "serve"], env=env)
+        proc = subprocess.Popen([sys.executable, "-m", "cortex.main", "serve"], env=env)
         for _ in range(100):
             try:
                 httpx.get(f"{url}/api/reviews")
@@ -110,7 +110,7 @@ def test_wait_rides_out_a_server_restart(tmp_path, monkeypatch, capsys):
     rid = httpx.post(f"{url}/api/reviews", json={"title": "T", "files": {"index.html": ""}}).json()[
         "id"
     ]
-    monkeypatch.setenv("VERDICT_URL", url)
+    monkeypatch.setenv("CORTEX_URL", url)
 
     def restart_then_finish():  # a deploy kills the server mid-wait, then starts it again
         while not httpx.get(f"{url}/api/reviews/{rid}").json()["waiters"]:
@@ -138,7 +138,7 @@ def test_wait_fails_fast_when_the_server_never_answers(monkeypatch, capsys):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    monkeypatch.setenv("VERDICT_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("CORTEX_URL", f"http://127.0.0.1:{port}")
     code, _, err = run(capsys, "wait", "nope", "--timeout", "20")
     assert code == 5 and "cannot reach the server" in err
 
@@ -155,8 +155,8 @@ def test_gc_reports_and_kills_local_orphans(base, review_dir, capsys, monkeypatc
     rid = published_id(out)
     run(capsys, "close", rid)
     killed = []
-    monkeypatch.setattr("verdict.main.local_wait_pids", lambda: {777: rid, 778: "other"})
-    monkeypatch.setattr("verdict.main.kill", lambda pid: killed.append(pid))
+    monkeypatch.setattr("cortex.main.local_wait_pids", lambda: {777: rid, 778: "other"})
+    monkeypatch.setattr("cortex.main.kill", lambda pid: killed.append(pid))
     code, out, _ = run(capsys, "gc")
     assert code == 0
     assert killed == [777]
@@ -177,8 +177,8 @@ def test_publish_runs_the_publish_hook_with_the_review(
 ):
     seen = tmp_path / "hook.txt"
     monkeypatch.setenv(
-        "VERDICT_PUBLISH_HOOK",
-        f'echo "$VERDICT_REVIEW_ID $VERDICT_REVIEW_URL" > {seen}; echo armed a waker',
+        "CORTEX_PUBLISH_HOOK",
+        f'echo "$CORTEX_REVIEW_ID $CORTEX_REVIEW_URL" > {seen}; echo armed a waker',
     )
     code, out, err = run(capsys, "publish", str(review_dir))
     assert code == 0
@@ -190,7 +190,7 @@ def test_publish_runs_the_publish_hook_with_the_review(
 
 
 def test_a_failing_publish_hook_never_fails_the_publish(base, review_dir, capsys, monkeypatch):
-    monkeypatch.setenv("VERDICT_PUBLISH_HOOK", "echo nope; exit 7")
+    monkeypatch.setenv("CORTEX_PUBLISH_HOOK", "echo nope; exit 7")
     code, out, err = run(capsys, "publish", str(review_dir))
     assert code == 0 and out.strip().startswith(base)
     assert "publish hook failed (exit 7)" in err and "nope" in err
@@ -278,7 +278,7 @@ def test_update_an_unknown_review_exits_4(base, review_dir, capsys):
 def test_update_reruns_the_publish_hook_only_when_it_reopens(base, review_dir, capsys, monkeypatch):
     _, out, _ = run(capsys, "publish", str(review_dir))
     rid = published_id(out)
-    monkeypatch.setenv("VERDICT_PUBLISH_HOOK", 'echo "armed $VERDICT_REVIEW_ID"')
+    monkeypatch.setenv("CORTEX_PUBLISH_HOOK", 'echo "armed $CORTEX_REVIEW_ID"')
     _, _, err = run(capsys, "update", rid, str(review_dir))
     assert "armed" not in err  # still open: the waker armed at publish is still waiting
     httpx.put(f"{base}/api/reviews/{rid}/state", json={"status": "done"})
@@ -300,7 +300,7 @@ def test_list_reports_a_non_success_response(monkeypatch, capsys, status, error)
         assert request.method == "GET" and request.url.path == "/api/reviews"
         return httpx.Response(status, json={"error": error})
 
-    monkeypatch.setenv("VERDICT_URL", "https://verdict.example.test")
+    monkeypatch.setenv("CORTEX_URL", "https://cortex.example.test")
     original_client = httpx.Client
     monkeypatch.setattr(
         httpx,
@@ -313,8 +313,8 @@ def test_list_reports_a_non_success_response(monkeypatch, capsys, status, error)
 
 
 def test_the_callers_publish_hook_never_runs_in_tests(base, review_dir, capsys, tmp_path):
-    # conftest strips VERDICT_PUBLISH_HOOK; a hook left in the environment would run here
-    assert "VERDICT_PUBLISH_HOOK" not in os.environ
+    # conftest strips CORTEX_PUBLISH_HOOK; a hook left in the environment would run here
+    assert "CORTEX_PUBLISH_HOOK" not in os.environ
     code, _, err = run(capsys, "publish", str(review_dir))
     assert code == 0 and "hook" not in err
 
@@ -341,13 +341,13 @@ def test_malformed_table_is_returned_to_author_before_publish(
     ],
 )
 def test_table_validation_keeps_valid_tables_and_literal_examples(source):
-    from verdict.main import render_markdown
+    from cortex.main import render_markdown
 
     assert render_markdown(source)
 
 
 def test_proxy_headers_from_environment(monkeypatch):
-    monkeypatch.setenv("VERDICT_PROXY_HEADERS", '{"X-Test-Access":"synthetic"}')
+    monkeypatch.setenv("CORTEX_PROXY_HEADERS", '{"X-Test-Access":"synthetic"}')
     with client(Settings()) as http:
         request = http.build_request("GET", "/api/reviews")
     assert request.headers["X-Test-Access"] == "synthetic"
@@ -366,9 +366,9 @@ def test_proxy_headers_command_for_show_and_each_wait_request(tmp_path, monkeypa
         str(invocations),
         "literal ; *",
     ]
-    monkeypatch.delenv("VERDICT_PROXY_HEADERS", raising=False)
-    monkeypatch.setenv("VERDICT_PROXY_HEADERS_COMMAND", json.dumps(command))
-    monkeypatch.setenv("VERDICT_URL", "https://verdict.example.test")
+    monkeypatch.delenv("CORTEX_PROXY_HEADERS", raising=False)
+    monkeypatch.setenv("CORTEX_PROXY_HEADERS_COMMAND", json.dumps(command))
+    monkeypatch.setenv("CORTEX_URL", "https://cortex.example.test")
     calls = []
 
     def respond(request):
@@ -399,8 +399,8 @@ def test_proxy_headers_command_for_show_and_each_wait_request(tmp_path, monkeypa
     ("direct", "expected"), [('{"X-Test-Access":"direct"}', "direct"), ("{}", None)]
 )
 def test_explicit_proxy_headers_override_even_an_invalid_command(monkeypatch, direct, expected):
-    monkeypatch.setenv("VERDICT_PROXY_HEADERS", direct)
-    monkeypatch.setenv("VERDICT_PROXY_HEADERS_COMMAND", "invalid synthetic configuration")
+    monkeypatch.setenv("CORTEX_PROXY_HEADERS", direct)
+    monkeypatch.setenv("CORTEX_PROXY_HEADERS_COMMAND", "invalid synthetic configuration")
     with client(Settings()) as http:
         assert http.build_request("GET", "/api/reviews").headers.get("X-Test-Access") == expected
 
@@ -409,7 +409,7 @@ def test_explicit_proxy_headers_override_even_an_invalid_command(monkeypatch, di
     ("command", "timeout"),
     [
         ("not an argv: fixture-secret", None),
-        (json.dumps(["/nonexistent/verdict-fixture-binary"]), None),
+        (json.dumps(["/nonexistent/cortex-fixture-binary"]), None),
         (json.dumps([sys.executable, "-c", "import sys; sys.exit('fixture-secret')"]), None),
         (json.dumps([sys.executable, "-c", "print('fixture-secret')"]), None),
         (json.dumps([sys.executable, "-c", "print('{\"X-Test-Access\":3}')"]), None),
@@ -428,10 +428,10 @@ def test_explicit_proxy_headers_override_even_an_invalid_command(monkeypatch, di
     ],
 )
 def test_proxy_headers_command_failure_blocks_requests(monkeypatch, capfd, command, timeout):
-    monkeypatch.delenv("VERDICT_PROXY_HEADERS", raising=False)
-    monkeypatch.setenv("VERDICT_PROXY_HEADERS_COMMAND", command)
+    monkeypatch.delenv("CORTEX_PROXY_HEADERS", raising=False)
+    monkeypatch.setenv("CORTEX_PROXY_HEADERS_COMMAND", command)
     if timeout is not None:
-        monkeypatch.setattr("verdict.config.PROXY_HEADERS_COMMAND_TIMEOUT", timeout, raising=False)
+        monkeypatch.setattr("cortex.config.PROXY_HEADERS_COMMAND_TIMEOUT", timeout, raising=False)
 
     def no_request(**kwargs):
         pytest.fail("constructed an HTTP client with missing or unsafe credentials")

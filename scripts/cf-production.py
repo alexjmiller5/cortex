@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["httpx"]
 # ///
-"""Provision or verify Verdict's isolated production and synthetic rehearsal targets."""
+"""Provision or verify Cortex's isolated production and synthetic rehearsal targets."""
 
 import argparse
 import json
@@ -13,10 +13,10 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = {"production": "verdict", "rehearsal": "verdict-rehearsal"}
+TARGETS = {"production": "cortex", "rehearsal": "cortex-rehearsal"}
 SERVICE_NAMES = {
-    "production": ("Verdict Mini CLI", "Verdict Laptop CLI", "Verdict Migration Operator"),
-    "rehearsal": ("Verdict Rehearsal CLI", "Verdict Rehearsal Operator"),
+    "production": ("Cortex Mini CLI", "Cortex Laptop CLI", "Cortex Migration Operator"),
+    "rehearsal": ("Cortex Rehearsal CLI", "Cortex Rehearsal Operator"),
 }
 
 
@@ -36,7 +36,7 @@ def account_path(api):
     if not account:
         accounts = result(api.get("/accounts"))
         if len(accounts) != 1:
-            raise SystemExit("Set CLOUDFLARE_ACCOUNT_ID to select the Verdict account")
+            raise SystemExit("Set CLOUDFLARE_ACCOUNT_ID to select the Cortex account")
         account = accounts[0]["id"]
     return f"/accounts/{account}"
 
@@ -88,7 +88,7 @@ def provision(api, account, apply, name, *, schema_files):
                     ),
                     "worker.js": (
                         "worker.js",
-                        'export default {fetch(){return new Response("Verdict setup", {status:403})}}',
+                        'export default {fetch(){return new Response("Cortex setup", {status:403})}}',
                         "application/javascript+module",
                     ),
                 },
@@ -98,7 +98,7 @@ def provision(api, account, apply, name, *, schema_files):
     surface = result(api.get(f"{worker}/subdomain"))
     if surface["enabled"] or surface.get("previews_enabled"):
         raise SystemExit(
-            "An existing Verdict URL is enabled. Check the current cloud owner before proceeding."
+            "An existing Cortex URL is enabled. Check the current cloud owner before proceeding."
         )
     print("D1 schema applied, R2 present, and Worker production and preview URLs disabled.")
     return database["uuid"]
@@ -168,7 +168,7 @@ def private_bucket(api, account, name):
     managed = result(api.get(f"{bucket}/managed"))
     domains = result(api.get(f"{bucket}/custom"))
     if managed.get("enabled") or domains.get("domains"):
-        raise SystemExit("Verdict R2 has a public domain")
+        raise SystemExit("Cortex R2 has a public domain")
     return True
 
 
@@ -176,7 +176,7 @@ def worker_domains(api, account, name):
     custom = result(api.get(f"{account}/workers/domains"))
     routes = result(api.get(f"{account}/workers/scripts/{name}/routes"))
     if any(domain.get("service") == name for domain in custom) or routes:
-        raise SystemExit("Verdict Worker has an alternate route or custom domain")
+        raise SystemExit("Cortex Worker has an alternate route or custom domain")
 
 
 def select_access_roles(tokens, target, client_token_ids=(), *, staging=False):
@@ -207,7 +207,7 @@ def select_access_roles(tokens, target, client_token_ids=(), *, staging=False):
 
 def ensure_access(api, account, target, worker_id, reviewer, apply, client_token_ids, *, staging):
     if not reviewer:
-        raise SystemExit("Resolve VERDICT_REVIEWER before inspecting or configuring Access")
+        raise SystemExit("Resolve CORTEX_REVIEWER before inspecting or configuring Access")
     tokens = result(api.get(f"{account}/access/service_tokens", params={"per_page": 100}))
     roles = select_access_roles(tokens, target, client_token_ids, staging=staging)
     operator = roles[-1] if roles else None
@@ -223,7 +223,7 @@ def ensure_access(api, account, target, worker_id, reviewer, apply, client_token
         )
     ]
     idps = result(api.get(f"{account}/access/identity_providers"))
-    name = {"production": "Verdict", "rehearsal": "Verdict Rehearsal"}[target]
+    name = {"production": "Cortex", "rehearsal": "Cortex Rehearsal"}[target]
     spec = access_app(
         worker_id,
         reviewer,
@@ -287,7 +287,7 @@ def repository_variables(target, info):
     }
     for name, value in variables.items():
         subprocess.run(
-            ["gh", "variable", "set", f"VERDICT_{target.upper()}_{name}"],
+            ["gh", "variable", "set", f"CORTEX_{target.upper()}_{name}"],
             input=value,
             text=True,
             check=True,
@@ -300,10 +300,10 @@ def main():
     parser.add_argument("action", choices=("prepare", "stage-access", "access", "check"))
     parser.add_argument("--set-ci-vars", action="store_true")
     parser.add_argument(
-        "--mini-token-id", default=os.environ.get("VERDICT_PRODUCTION_MINI_TOKEN_ID")
+        "--mini-token-id", default=os.environ.get("CORTEX_PRODUCTION_MINI_TOKEN_ID")
     )
     parser.add_argument(
-        "--laptop-token-id", default=os.environ.get("VERDICT_PRODUCTION_LAPTOP_TOKEN_ID")
+        "--laptop-token-id", default=os.environ.get("CORTEX_PRODUCTION_LAPTOP_TOKEN_ID")
     )
     args = parser.parse_args()
     staging = args.action == "stage-access"
@@ -339,7 +339,7 @@ def main():
         if staging and subdomain["enabled"]:
             raise SystemExit("Stage production Access only while the public URL is disabled")
         if subdomain.get("previews_enabled"):
-            raise SystemExit("Verdict Worker must have preview URLs disabled")
+            raise SystemExit("Cortex Worker must have preview URLs disabled")
         metadata = result(api.get(f"{worker_path}/settings"))
         binding_ids = {entry["name"]: entry for entry in metadata.get("bindings", [])}
         if subdomain["enabled"] and (
@@ -362,7 +362,7 @@ def main():
                 account,
                 args.target,
                 worker_id,
-                os.environ.get("VERDICT_REVIEWER"),
+                os.environ.get("CORTEX_REVIEWER"),
                 args.action in ("access", "stage-access"),
                 (args.mini_token_id, args.laptop_token_id),
                 staging=staging,

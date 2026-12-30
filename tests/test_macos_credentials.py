@@ -5,7 +5,7 @@ import pytest
 
 
 def test_rejects_duplicate_extra_or_unsafe_credential_fields():
-    from verdict.macos_credentials import parse_headers
+    from cortex.macos_credentials import parse_headers
 
     for raw in (
         b'{"CF-Access-Client-Id":"a","CF-Access-Client-Id":"b","CF-Access-Client-Secret":"c"}',
@@ -19,7 +19,7 @@ def test_rejects_duplicate_extra_or_unsafe_credential_fields():
 
 
 def test_keychain_enrollment_sends_credential_only_via_security_stdin(monkeypatch):
-    from verdict import macos_credentials as credentials
+    from cortex import macos_credentials as credentials
 
     data = {
         "CF-Access-Client-Id": "synthetic.access",
@@ -50,7 +50,7 @@ def test_invalid_pipe_input_fails_before_launch_and_redacts_output(monkeypatch, 
     import os
     import sys
 
-    from verdict import macos_credentials as credentials
+    from cortex import macos_credentials as credentials
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(
@@ -68,7 +68,7 @@ def test_invalid_pipe_input_fails_before_launch_and_redacts_output(monkeypatch, 
 def test_read_refuses_output_to_a_regular_file(monkeypatch, tmp_path, capsys):
     import sys
 
-    from verdict import macos_credentials as credentials
+    from cortex import macos_credentials as credentials
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(

@@ -1,4 +1,4 @@
-name: Deploy protected Verdict
+name: Deploy protected Cortex
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verdict-cloud-${{ inputs.target }}
+  group: cortex-cloud-${{ inputs.target }}
   cancel-in-progress: false
 
 jobs:
@@ -42,24 +42,24 @@ jobs:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          CLOUDFLARE_API_TOKEN: op://Verdict/Verdict CI Cloudflare Token/production-api-token
-          CLOUDFLARE_ACCOUNT_ID: op://Verdict/Verdict CI Cloudflare Token/account-id
-          VERDICT_REVIEWER: op://Verdict/Verdict ENV/VERDICT_REVIEWER
+          CLOUDFLARE_API_TOKEN: op://Cortex/Cortex CI Cloudflare Token/production-api-token
+          CLOUDFLARE_ACCOUNT_ID: op://Cortex/Cortex CI Cloudflare Token/account-id
+          CORTEX_REVIEWER: op://Cortex/Cortex ENV/CORTEX_REVIEWER
       - name: Package and deploy Worker without preview URLs
         env:
           TARGET: ${{ inputs.target }}
-          VERDICT_REHEARSAL_ENABLED: ${{ vars.VERDICT_REHEARSAL_ENABLED }}
-          VERDICT_REHEARSAL_D1_ID: ${{ vars.VERDICT_REHEARSAL_D1_ID }}
-          VERDICT_REHEARSAL_ACCESS_AUDIENCE: ${{ vars.VERDICT_REHEARSAL_ACCESS_AUDIENCE }}
-          VERDICT_REHEARSAL_ACCESS_ISSUER: ${{ vars.VERDICT_REHEARSAL_ACCESS_ISSUER }}
-          VERDICT_REHEARSAL_CLI_CLIENT_ID: ${{ vars.VERDICT_REHEARSAL_CLI_CLIENT_ID }}
-          VERDICT_REHEARSAL_OPERATOR_CLIENT_ID: ${{ vars.VERDICT_REHEARSAL_OPERATOR_CLIENT_ID }}
-          VERDICT_PRODUCTION_ENABLED: ${{ vars.VERDICT_PRODUCTION_ENABLED }}
-          VERDICT_PRODUCTION_D1_ID: ${{ vars.VERDICT_PRODUCTION_D1_ID }}
-          VERDICT_PRODUCTION_ACCESS_AUDIENCE: ${{ vars.VERDICT_PRODUCTION_ACCESS_AUDIENCE }}
-          VERDICT_PRODUCTION_ACCESS_ISSUER: ${{ vars.VERDICT_PRODUCTION_ACCESS_ISSUER }}
-          VERDICT_PRODUCTION_CLI_CLIENT_ID: ${{ vars.VERDICT_PRODUCTION_CLI_CLIENT_ID }}
-          VERDICT_PRODUCTION_OPERATOR_CLIENT_ID: ${{ vars.VERDICT_PRODUCTION_OPERATOR_CLIENT_ID }}
+          CORTEX_REHEARSAL_ENABLED: ${{ vars.CORTEX_REHEARSAL_ENABLED }}
+          CORTEX_REHEARSAL_D1_ID: ${{ vars.CORTEX_REHEARSAL_D1_ID }}
+          CORTEX_REHEARSAL_ACCESS_AUDIENCE: ${{ vars.CORTEX_REHEARSAL_ACCESS_AUDIENCE }}
+          CORTEX_REHEARSAL_ACCESS_ISSUER: ${{ vars.CORTEX_REHEARSAL_ACCESS_ISSUER }}
+          CORTEX_REHEARSAL_CLI_CLIENT_ID: ${{ vars.CORTEX_REHEARSAL_CLI_CLIENT_ID }}
+          CORTEX_REHEARSAL_OPERATOR_CLIENT_ID: ${{ vars.CORTEX_REHEARSAL_OPERATOR_CLIENT_ID }}
+          CORTEX_PRODUCTION_ENABLED: ${{ vars.CORTEX_PRODUCTION_ENABLED }}
+          CORTEX_PRODUCTION_D1_ID: ${{ vars.CORTEX_PRODUCTION_D1_ID }}
+          CORTEX_PRODUCTION_ACCESS_AUDIENCE: ${{ vars.CORTEX_PRODUCTION_ACCESS_AUDIENCE }}
+          CORTEX_PRODUCTION_ACCESS_ISSUER: ${{ vars.CORTEX_PRODUCTION_ACCESS_ISSUER }}
+          CORTEX_PRODUCTION_CLI_CLIENT_ID: ${{ vars.CORTEX_PRODUCTION_CLI_CLIENT_ID }}
+          CORTEX_PRODUCTION_OPERATOR_CLIENT_ID: ${{ vars.CORTEX_PRODUCTION_OPERATOR_CLIENT_ID }}
         run: |
-          python3 scripts/package_cloud_pilot.py "$RUNNER_TEMP/verdict" --target "$TARGET"
-          bunx wrangler@4.148.0 deploy --config "$RUNNER_TEMP/verdict/wrangler.json"
+          python3 scripts/package_cloud_pilot.py "$RUNNER_TEMP/cortex" --target "$TARGET"
+          bunx wrangler@4.148.0 deploy --config "$RUNNER_TEMP/cortex/wrangler.json"

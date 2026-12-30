@@ -259,7 +259,7 @@ def write_snapshot(snapshot, destination):
     data = json.dumps(snapshot, allow_nan=False).encode("utf-8")
     digest = sha256(data)
     reserve_space(destination.parent, len(data) + 65536)
-    with TemporaryDirectory(prefix=".verdict-export-", dir=destination.parent) as staging:
+    with TemporaryDirectory(prefix=".cortex-export-", dir=destination.parent) as staging:
         stage = Path(staging) / "snapshot"
         stage.touch(mode=0o600)
         stage.write_bytes(data)
@@ -278,7 +278,7 @@ def restore_store(snapshot, destination):
         for review in reviews
     )
     reserve_space(destination.parent, size + 65536)
-    with TemporaryDirectory(prefix=".verdict-restore-", dir=destination.parent) as staging:
+    with TemporaryDirectory(prefix=".cortex-restore-", dir=destination.parent) as staging:
         stage = Path(staging)
         reviews_dir = stage / "reviews"
         reviews_dir.mkdir()
@@ -307,7 +307,7 @@ def run(args):
             if args.command == "restore":
                 restore_store(snapshot, args.store)
     except (OSError, ValueError, RecursionError) as err:
-        print(f"verdict {args.command}: {err}", file=sys.stderr)
+        print(f"cortex {args.command}: {err}", file=sys.stderr)
         return 1
     print(
         json.dumps(

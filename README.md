@@ -1,4 +1,4 @@
-# Verdict
+# Cortex
 
 Review pages an agent publishes and a person answers in the browser.
 
@@ -12,15 +12,15 @@ reads the answers back as JSON.
 Any agent that can run a shell command can use it.
 
 ```sh
-verdict publish ./review/ --title "Finance categories" --task 42   # prints the link
-verdict publish notes.md   # Markdown works too (or - for stdin); each ## heading is a card
-verdict update <id> notes.md   # replace the page on the same link; answers and notes stay
-verdict wait <id>          # blocks until Done, prints answers as JSON (exit 3 on timeout)
-verdict show <id>          # the current state, any time
-verdict close <id>         # answers consumed, review retained
-verdict list               # open and done reviews, stale ones flagged
-verdict list --json --after N   # the same as JSON, only reviews numbered above N
-verdict gc                 # remove dead waiters, kill orphan waits, list stale reviews
+cortex publish ./review/ --title "Finance categories" --task 42   # prints the link
+cortex publish notes.md   # Markdown works too (or - for stdin); each ## heading is a card
+cortex update <id> notes.md   # replace the page on the same link; answers and notes stay
+cortex wait <id>          # blocks until Done, prints answers as JSON (exit 3 on timeout)
+cortex show <id>          # the current state, any time
+cortex close <id>         # answers consumed, review retained
+cortex list               # open and done reviews, stale ones flagged
+cortex list --json --after N   # the same as JSON, only reviews numbered above N
+cortex gc                 # remove dead waiters, kill orphan waits, list stale reviews
 ```
 
 The page contract is three attributes: `data-item="id"` marks something to
@@ -36,89 +36,89 @@ home-manager module for the CLI:
 
 ```nix
 # the server's machine (nix-darwin)
-services.verdict = {
+services.cortex = {
   enable = true;
   user = "me";
   bind = "<tailnet ip>";                       # a private interface, never 0.0.0.0
   port = 7071;
-  label = "com.example.verdict";
+  label = "com.example.cortex";
 };
 
 # every machine whose agents publish, the server's included (home-manager)
-programs.verdict = {
+programs.cortex = {
   enable = true;
-  url = "http://host.example.ts.net:7071";     # exported as VERDICT_URL
+  url = "http://host.example.ts.net:7071";     # exported as CORTEX_URL
 };
 ```
 
-The client module puts only the `verdict` command on PATH and exports
-`VERDICT_URL` both as a session variable and from `.zshenv`, so shells that
+The client module puts only the `cortex` command on PATH and exports
+`CORTEX_URL` both as a session variable and from `.zshenv`, so shells that
 inherit an older environment (terminal multiplexer panes, ssh commands) see
-it too. Without the module a client needs only `VERDICT_URL` and the package
+it too. Without the module a client needs only `CORTEX_URL` and the package
 on PATH. The server has no authentication; its privacy is the network
 interface it binds to.
 
-Configuration is `VERDICT_*` environment variables: `VERDICT_URL` (client),
-`VERDICT_BIND`, `VERDICT_PORT`, `VERDICT_STATE_DIR` (server),
-`VERDICT_STALE_DAYS` (7). Closed reviews are retained. The CLI still sends
-`VERDICT_PURGE_DAYS` for compatibility with older servers.
+Configuration is `CORTEX_*` environment variables: `CORTEX_URL` (client),
+`CORTEX_BIND`, `CORTEX_PORT`, `CORTEX_STATE_DIR` (server),
+`CORTEX_STALE_DAYS` (7). Closed reviews are retained. The CLI still sends
+`CORTEX_PURGE_DAYS` for compatibility with older servers.
 
-For protected origins, set `programs.verdict.proxyHeadersCommand` to an argv
+For protected origins, set `programs.cortex.proxyHeadersCommand` to an argv
 list, for example `[ "/path/to/credential-helper" "headers" ]`. The module
 exports the same JSON argv in its session variables and `.zshenv`. Outside
 Home Manager the equivalent configuration is:
 
 ```sh
-export VERDICT_URL='https://verdict.example.test'
-export VERDICT_PROXY_HEADERS_COMMAND='["/path/to/credential-helper","headers"]'
+export CORTEX_URL='https://cortex.example.test'
+export CORTEX_PROXY_HEADERS_COMMAND='["/path/to/credential-helper","headers"]'
 ```
 
-Verdict executes the argv directly once per CLI invocation that uses HTTP.
-For `verdict wait`, the same headers cover each heartbeat and long poll.
+Cortex executes the argv directly once per CLI invocation that uses HTTP.
+For `cortex wait`, the same headers cover each heartbeat and long poll.
 The command has five seconds to return a nonempty JSON object of header names
 and string values on stdout. An execution error, timeout, or invalid output
-stops the CLI before any HTTP request. Verdict discards the helper's stderr
-and keeps its output in memory. An explicitly set `VERDICT_PROXY_HEADERS`
+stops the CLI before any HTTP request. Cortex discards the helper's stderr
+and keeps its output in memory. An explicitly set `CORTEX_PROXY_HEADERS`
 JSON object takes precedence, including `{}`.
 
-For an `agent-wake` job that runs `verdict wait`, carry the two non-secret
+For an `agent-wake` job that runs `cortex wait`, carry the two non-secret
 variables shown above through the job's environment, including the exact
-JSON string in `VERDICT_PROXY_HEADERS_COMMAND`. Keep only executable paths
-and non-secret arguments there. Leave `VERDICT_PROXY_HEADERS` unset in the
+JSON string in `CORTEX_PROXY_HEADERS_COMMAND`. Keep only executable paths
+and non-secret arguments there. Leave `CORTEX_PROXY_HEADERS` unset in the
 job so the helper can resolve credentials in the job's own execution context.
 
 ### macOS client credentials
 
 Enroll the device's two Access header values into its login Keychain by
 passing the JSON directly from the authorized mint to
-`verdict macos-credentials enroll` on that Mac. For example, use the
-installed `/absolute/path/to/verdict macos-credentials enroll` as the
+`cortex macos-credentials enroll` on that Mac. For example, use the
+installed `/absolute/path/to/cortex macos-credentials enroll` as the
 recipient command in the enrollment instructions below. The helper accepts
 input only through a pipe and stores it under service
-`com.verdict.proxy-headers`, account `access`. It verifies enrollment by
+`com.cortex.proxy-headers`, account `access`. It verifies enrollment by
 reading back the item. A different credential already in that item must be
 removed in the native Keychain before re-enrolling.
 
 Use this Home Manager setting for retrieval:
 
 ```nix
-programs.verdict.proxyHeadersCommand = [
-  "${lib.getExe' config.programs.verdict.package "verdict"}"
+programs.cortex.proxyHeadersCommand = [
+  "${lib.getExe' config.programs.cortex.package "cortex"}"
   "macos-credentials"
   "read"
 ];
 ```
 
 For a wake job, the equivalent non-secret value is
-`VERDICT_PROXY_HEADERS_COMMAND='["/absolute/path/to/verdict","macos-credentials","read"]'`.
-Carry the same `VERDICT_URL` and leave direct `VERDICT_PROXY_HEADERS` unset.
+`CORTEX_PROXY_HEADERS_COMMAND='["/absolute/path/to/cortex","macos-credentials","read"]'`.
+Carry the same `CORTEX_URL` and leave direct `CORTEX_PROXY_HEADERS` unset.
 The helper starts a short-lived Aqua job, so the Mac needs an active login
 session with its login Keychain available. Native and SSH-started callers
 use the same interface. The read command writes only to a pipe, as supplied
-by Verdict's command runner. To check retrieval without displaying values:
+by Cortex's command runner. To check retrieval without displaying values:
 
 ```sh
-verdict macos-credentials read | python3 -c 'import json, sys; assert json.load(sys.stdin); print("Verdict credentials readable")'
+cortex macos-credentials read | python3 -c 'import json, sys; assert json.load(sys.stdin); print("Cortex credentials readable")'
 ```
 
 See [AGENTS.md](AGENTS.md) for the architecture, page contract and API.
@@ -135,11 +135,11 @@ uv run scripts/cloud-pilot-smoke.py --browser /path/to/chrome
 The runner uses isolated Wrangler Access, D1, and R2 in a temporary directory.
 It exercises anonymous denial, the bundled reviewer, open-first List ordering,
 file replacement, reopen, wait, and cleanup of expired heartbeats. The driver
-exports a fenced synthetic mini-format store with the Verdict CLI and loads it
+exports a fenced synthetic mini-format store with the Cortex CLI and loads it
 into local D1/R2. It checks conflicts before staging, rejects a corrupt file,
 and confirms an interrupted asset write leaves no published rows or staged
 objects. It then snapshots D1 and the current R2 asset prefixes and uses the
-Verdict CLI to verify and restore them into fresh mini directories. The round
+Cortex CLI to verify and restore them into fresh mini directories. The round
 trip checks exact review state, byte-identical files and SHA-256 hashes,
 8- and 16-character IDs, and the next number after deleted reviews. A second
 reverse restore includes new hosted state and a replaced attachment. The
@@ -150,19 +150,19 @@ starting Chrome.
 Rehearsal and production both require one Cloudflare account provider and one
 email one-time PIN provider. The named reviewer can choose either method, with
 automatic redirect disabled and a 730-hour app session. CLI and operator roles
-use service tokens. Use `VERDICT_PROXY_HEADERS` for optional JSON HTTP headers
+use service tokens. Use `CORTEX_PROXY_HEADERS` for optional JSON HTTP headers
 on the CLI; supply credentials at runtime from the caller's secure storage.
 
 ### Offline store snapshots
 
-Use the installed Verdict CLI. Both paths are explicit and the export and
+Use the installed Cortex CLI. Both paths are explicit and the export and
 restore targets must be new paths under existing directories. Keep the
 snapshot outside the source store.
 
 ```sh
-verdict export /path/to/fenced-store /path/to/snapshot.json --fenced
-verdict verify /path/to/snapshot.json --sha256 "$snapshot_sha256"
-verdict restore /path/to/snapshot.json /path/to/fresh-store --inactive --sha256 "$snapshot_sha256"
+cortex export /path/to/fenced-store /path/to/snapshot.json --fenced
+cortex verify /path/to/snapshot.json --sha256 "$snapshot_sha256"
+cortex restore /path/to/snapshot.json /path/to/fresh-store --inactive --sha256 "$snapshot_sha256"
 ```
 
 Stop the source writer and prevent it from restarting before export.
@@ -183,7 +183,7 @@ Restore preserves the full saved review state and writes the original
 CLI publishes the verified staging directory atomically and refuses existing
 destinations, including empty directories. Export likewise refuses to replace
 an existing artifact. If an interrupted command left only a private
-`.verdict-export-*` or `.verdict-restore-*` sibling, confirm its process
+`.cortex-export-*` or `.cortex-restore-*` sibling, confirm its process
 has exited, remove that staging directory, and retry. If the final target
 exists, verify it before use or choose a new destination. The commands load
 the snapshot into memory and budget staged disk writes to retain 2 GiB free.
@@ -201,7 +201,7 @@ state intact. Preview URLs stay disabled.
    Each Worker starts with a rejecting placeholder and a disabled public URL.
 2. Run project bootstrap for the scoped CI deployment token and the operator
    and rehearsal Access credentials. With the verified reviewer in
-   `VERDICT_REVIEWER`, run `just cloud production stage-access` to attach
+   `CORTEX_REVIEWER`, run `just cloud production stage-access` to attach
    Access while the production URL is disabled. It admits the named reviewer
    and adds the migration operator when that role exists.
 3. Verify each client's native credential recipient in the context that
@@ -213,24 +213,24 @@ state intact. Preview URLs stay disabled.
    `delivered` boolean. Minting refuses an existing token with the same role.
 
    ```sh
-   uv run scripts/provision.py --client mini -- /absolute/path/to/verdict macos-credentials enroll
-   uv run scripts/provision.py --client laptop -- /absolute/path/to/verdict macos-credentials enroll
+   uv run scripts/provision.py --client mini -- /absolute/path/to/cortex macos-credentials enroll
+   uv run scripts/provision.py --client laptop -- /absolute/path/to/cortex macos-credentials enroll
    ```
 
-   Run each command on its corresponding Mac using its installed Verdict
-   path. The intended labels are `Verdict Mini CLI` and `Verdict Laptop CLI`.
+   Run each command on its corresponding Mac using its installed Cortex
+   path. The intended labels are `Cortex Mini CLI` and `Cortex Laptop CLI`.
    Keep each successful `token_id` as policy metadata. If delivery fails,
    resolve the reported token ID before retrying. Never send credentials
    through a terminal transcript or save them in the CI/operator vault fields.
-4. With `VERDICT_REVIEWER` resolved from the verified reviewer identity and
+4. With `CORTEX_REVIEWER` resolved from the verified reviewer identity and
    `CLOUDFLARE_API_TOKEN` set to the provisioning credential, run
    `uv run scripts/cf-production.py rehearsal access --set-ci-vars`.
    Compare the protected Worker and token roles, set
-   `gh variable set VERDICT_REHEARSAL_ENABLED --body true`, and dispatch
+   `gh variable set CORTEX_REHEARSAL_ENABLED --body true`, and dispatch
    `gh workflow run deploy-cloud.yml -f target=rehearsal`. Verify the workflow
    result and `just cloud rehearsal check` before testing the live rehearsal.
-5. With the rehearsal credentials in `VERDICT_OPERATOR_HEADERS` and
-   `VERDICT_PROXY_HEADERS`, run
+5. With the rehearsal credentials in `CORTEX_OPERATOR_HEADERS` and
+   `CORTEX_PROXY_HEADERS`, run
    `uv run scripts/cloud-production-smoke.py --rehearsal-origin "$rehearsal_origin"`.
    This exercises the real D1 and R2 bindings with synthetic data and
    checks responses lost after file, row and finish commits. The rehearsal
@@ -238,14 +238,14 @@ state intact. Preview URLs stay disabled.
    refuses origins outside the dedicated rehearsal Worker.
 6. After the rehearsal passes and both clients are enrolled, configure
    Access using the recorded policy IDs, then deploy with
-   `VERDICT_PRODUCTION_ENABLED` set. The two ID environment variables can
+   `CORTEX_PRODUCTION_ENABLED` set. The two ID environment variables can
    also be supplied as `--mini-token-id` and `--laptop-token-id`.
 
    ```sh
-   export VERDICT_PRODUCTION_MINI_TOKEN_ID="$mini_token_id"
-   export VERDICT_PRODUCTION_LAPTOP_TOKEN_ID="$laptop_token_id"
+   export CORTEX_PRODUCTION_MINI_TOKEN_ID="$mini_token_id"
+   export CORTEX_PRODUCTION_LAPTOP_TOKEN_ID="$laptop_token_id"
    uv run scripts/cf-production.py production access --set-ci-vars
-   gh variable set VERDICT_PRODUCTION_ENABLED --body true
+   gh variable set CORTEX_PRODUCTION_ENABLED --body true
    gh workflow run deploy-cloud.yml -f target=production
    just cloud production check
    ```
@@ -260,7 +260,7 @@ state intact. Preview URLs stay disabled.
 ### Production cutover and rollback
 
 The transfer commands accept the snapshot checked by the installed offline
-CLI. Load `VERDICT_OPERATOR_HEADERS` from the operator's secure credential
+CLI. Load `CORTEX_OPERATOR_HEADERS` from the operator's secure credential
 source as a JSON map of Access headers. Use the HTTPS origin verified above.
 Each request sends at most one attachment or review, up to 1 MiB, with up to
 128 attachments per imported review. Validate these bounds before sending any
@@ -308,8 +308,8 @@ or replacing the source checkpoint.
    ```sh
    uv run scripts/cloud-migrate.py "$origin" fence
    uv run scripts/cloud-migrate.py "$origin" export "$rollback_snapshot"
-   verdict verify "$rollback_snapshot" --sha256 "$rollback_sha256"
-   verdict restore "$rollback_snapshot" "$fresh_mini_store" --inactive --sha256 "$rollback_sha256"
+   cortex verify "$rollback_snapshot" --sha256 "$rollback_sha256"
+   cortex restore "$rollback_snapshot" "$fresh_mini_store" --inactive --sha256 "$rollback_sha256"
    ```
 
    Use the digest printed by cloud export for `rollback_sha256`. Export

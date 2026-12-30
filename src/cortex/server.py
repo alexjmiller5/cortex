@@ -4,7 +4,7 @@ Routes
   GET  /                              index of reviews
   GET  /r/<id>/                       the published page (+ injected client)
   GET  /r/<id>/<file>                 published static files
-  GET  /_verdict/<asset>              the client script and stylesheet
+  GET  /_cortex/<asset>              the client script and stylesheet
   GET  /api/reviews                   list
   POST /api/reviews                   create {title, task, files: {name: base64}}
   GET  /api/reviews/<id>[?wait=s&version=n]   state, long-polling on version
@@ -12,7 +12,7 @@ Routes
   PUT  /api/reviews/<id>/files        replace the page {title?, files}; keeps answers, reopens
   POST /api/reviews/<id>/close        close the review
   POST /api/reviews/<id>/reopen       reopen, preserving answers and files
-  POST /api/reviews/<id>/waiters      {pid, host} heartbeat from `verdict wait`
+  POST /api/reviews/<id>/waiters      {pid, host} heartbeat from `cortex wait`
   POST /api/reviews/<id>/touch        backdate timestamps (gc rehearsal)
   POST /api/gc                        {stale_days} -> report
 """
@@ -38,19 +38,19 @@ structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr)
 log = structlog.get_logger()
 MAX_BODY = 64 * 1024 * 1024
 INJECT = (
-    '<link rel="stylesheet" href="/_verdict/verdict.css">'
-    '<script defer src="/_verdict/verdict.js"></script>'
+    '<link rel="stylesheet" href="/_cortex/cortex.css">'
+    '<script defer src="/_cortex/cortex.js"></script>'
 )
 
 
 HEAD_DEFAULTS = {
     "viewport": '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    "icon": '<link rel="icon" type="image/svg+xml" href="/_verdict/favicon.svg">',
-    "apple-touch-icon": '<link rel="apple-touch-icon" sizes="180x180" href="/_verdict/apple-touch-icon.png">',
-    "manifest": '<link rel="manifest" href="/_verdict/manifest.webmanifest">',
+    "icon": '<link rel="icon" type="image/svg+xml" href="/_cortex/favicon.svg">',
+    "apple-touch-icon": '<link rel="apple-touch-icon" sizes="180x180" href="/_cortex/apple-touch-icon.png">',
+    "manifest": '<link rel="manifest" href="/_cortex/manifest.webmanifest">',
     "theme-color": '<meta name="theme-color" content="#10213d">',
     "apple-mobile-web-app-capable": '<meta name="apple-mobile-web-app-capable" content="yes">',
-    "apple-mobile-web-app-title": '<meta name="apple-mobile-web-app-title" content="Verdict">',
+    "apple-mobile-web-app-title": '<meta name="apple-mobile-web-app-title" content="Cortex">',
 }
 
 
@@ -128,7 +128,7 @@ def index_page(reviews: list[dict]) -> bytes:
         for r in sorted(reviews, key=lambda r: (r["status"] != "open", r["created"], r["number"]))
     )
     return (
-        "<!doctype html><meta charset=utf-8><title>Verdict</title>"
+        "<!doctype html><meta charset=utf-8><title>Cortex</title>"
         + "".join(HEAD_DEFAULTS.values())
         + INJECT
         + '<main class=vd-index><h1>Reviews</h1><div class="vd-view-switch" role="group" aria-label="Review view">'
@@ -183,7 +183,7 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
             parts = url.path.split("/")
             if url.path in ("/", "/feed", "/list"):
                 return self.send(200, index_page(store.list()), "text/html; charset=utf-8")
-            if parts[1] == "_verdict" and len(parts) == 3:
+            if parts[1] == "_cortex" and len(parts) == 3:
                 return self.asset(parts[2])
             if parts[1] == "r" and len(parts) >= 3:
                 return self.page(parts[2], "/".join(parts[3:]))
@@ -198,8 +198,8 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
 
         def asset(self, name: str) -> None:
             if name not in (
-                "verdict.js",
-                "verdict.css",
+                "cortex.js",
+                "cortex.css",
                 "chevron-right.svg",
                 "action-comment.svg",
                 "action-accept.svg",
@@ -213,7 +213,7 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
                 "manifest.webmanifest",
             ):
                 return self.error(404, "not found")
-            content = resources.files("verdict").joinpath("static", name).read_bytes()
+            content = resources.files("cortex").joinpath("static", name).read_bytes()
             mime = {
                 ".js": "text/javascript",
                 ".css": "text/css",

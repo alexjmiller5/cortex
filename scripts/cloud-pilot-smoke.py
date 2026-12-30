@@ -18,7 +18,7 @@ from urllib.parse import quote
 import httpx
 from package_cloud_pilot import ROOT, write_bundle
 
-from verdict.store import Store
+from cortex.store import Store
 
 
 def start(worker, client, log):
@@ -94,7 +94,7 @@ async function until(test) { while (!test()) await pause(); }
   const post = feed.querySelector('[data-review="REVIEW"]');
   if (feed.hidden || frame.contentWindow.location.pathname !== "/feed" || !post) throw Error("Feed");
   post.querySelector(".vd-post-toggle").click();
-  await until(() => post.querySelector("iframe").verdictControls);
+  await until(() => post.querySelector("iframe").cortexControls);
   doc.querySelector("[data-view=list]").click();
   row.querySelector("button").click();
   doc.querySelector(".vd-confirm .vd-primary").click();
@@ -135,7 +135,7 @@ def source_fixture(root, env):
     discarded = store.create("Deleted synthetic", None, {"index.html": b"Synthetic"})
     store.delete(discarded)
     archive = root / "mini-export.json"
-    command(root, env, ["verdict", "export", str(store.root), str(archive), "--fenced"])
+    command(root, env, ["cortex", "export", str(store.root), str(archive), "--fenced"])
     snapshot = json.loads(archive.read_bytes())
     for entry, rid in zip(snapshot["reviews"], reviews, strict=True):
         assert entry["state"] == store.get(rid)
@@ -148,11 +148,11 @@ def reverse_restore(root, env, client, label):
     archive, destination = root / f"{label}.json", root / label
     archive.write_bytes(response.content)
     digest = sha256(response.content).hexdigest()
-    command(root, env, ["verdict", "verify", str(archive), "--sha256", digest])
+    command(root, env, ["cortex", "verify", str(archive), "--sha256", digest])
     command(
         root,
         env,
-        ["verdict", "restore", str(archive), str(destination), "--inactive", "--sha256", digest],
+        ["cortex", "restore", str(archive), str(destination), "--inactive", "--sha256", digest],
     )
     snapshot = response.json()
     store = Store(destination)
@@ -265,19 +265,19 @@ def exercise(root, env, client, browser):
     link = command(
         root,
         env,
-        ["verdict", "publish", "-"],
+        ["cortex", "publish", "-"],
         "# Pilot\n\nSynthetic only.\n\n" + (BROWSER_FIXTURE if browser else ""),
     ).strip()
     rid = link.rstrip("/").rsplit("/", 1)[-1]
     endpoint = f"/api/reviews/{rid}"
     page = client.get(link).raise_for_status().text
-    assert "Synthetic only." in page and "/_verdict/verdict.js" in page
-    assert "verdict client" in client.get("/_verdict/verdict.js").raise_for_status().text.lower()
+    assert "Synthetic only." in page and "/_cortex/cortex.js" in page
+    assert "cortex client" in client.get("/_cortex/cortex.js").raise_for_status().text.lower()
     for path in ("/", "/feed", "/list"):
         index = client.get(path).raise_for_status().text
         assert f'data-review="{rid}"' in index
         assert 'id="vd-list"' in index and 'id="vd-feed"' in index
-        assert 'data-view="feed"' in index and "/_verdict/verdict.js" in index
+        assert 'data-view="feed"' in index and "/_cortex/cortex.js" in index
     if browser:
         driver = (
             client.post(
@@ -334,7 +334,7 @@ def exercise(root, env, client, browser):
         assert result.result().raise_for_status().json() == changed
 
     with subprocess.Popen(
-        ["verdict", "wait", rid, "--timeout", "8"],
+        ["cortex", "wait", rid, "--timeout", "8"],
         cwd=root,
         env=env,
         stdout=subprocess.PIPE,
@@ -364,8 +364,8 @@ def exercise(root, env, client, browser):
         state = json.loads(stdout)
     assert (state["status"], state["general"]) == ("done", "Saved")
     assert state["answers"] == {"one": {"text": "one"}, "two": {"text": "two"}}
-    command(root, env, ["verdict", "close", rid])
-    closed = json.loads(command(root, env, ["verdict", "show", rid]))
+    command(root, env, ["cortex", "close", rid])
+    closed = json.loads(command(root, env, ["cortex", "show", rid]))
     assert closed["status"] == "closed" and closed["waiters"] == []
     assert f'data-review="{rid}" data-status="closed"' in client.get("/list").text
     reopened = client.post(endpoint + "/reopen").raise_for_status().json()
@@ -395,7 +395,7 @@ def exercise(root, env, client, browser):
     updated = client.get(endpoint).json()
     assert updated["revision"] == reopened["revision"] + 1
     assert updated["number"] == reopened["number"] and updated["answers"] == reopened["answers"]
-    assert "/_verdict/verdict.js" in client.get(link).text
+    assert "/_cortex/cortex.js" in client.get(link).text
     assert "&lt;b&gt;pilot&lt;/b&gt;" in client.get("/list").text
     assert client.post("/api/gc", json={"purge_days": 0}).raise_for_status().json()["purged"] == []
     assert client.get(link).status_code == 200
@@ -407,7 +407,7 @@ def main():
     options = parser.parse_args()
     if shutil.disk_usage(tempfile.gettempdir()).free < 2 * 1024**3 + 64 * 1024**2:
         raise SystemExit("Need 2 GiB free after local Wrangler fixture staging")
-    with tempfile.TemporaryDirectory(prefix="verdict-cloud-pilot-") as directory:
+    with tempfile.TemporaryDirectory(prefix="cortex-cloud-pilot-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -417,12 +417,12 @@ def main():
             "CLOUDFLARE_API_TOKEN": "local-only",
             "WRANGLER_LOG_PATH": str(root / "wrangler.log"),
             "WRANGLER_SEND_METRICS": "false",
-            "VERDICT_URL": url,
-            "VERDICT_PUBLISH_HOOK": "",
-            "VERDICT_PROXY_HEADERS": "{}",
+            "CORTEX_URL": url,
+            "CORTEX_PUBLISH_HOOK": "",
+            "CORTEX_PROXY_HEADERS": "{}",
         }
         config = {
-            "name": "verdict-local-pilot",
+            "name": "cortex-local-pilot",
             "main": "rehearsal.js",
             "compatibility_date": "2026-10-13",
             "workers_dev": False,
@@ -431,11 +431,11 @@ def main():
             "d1_databases": [
                 {
                     "binding": "REVIEWS",
-                    "database_name": "verdict-local",
+                    "database_name": "cortex-local",
                     "database_id": "00000000-0000-4000-8000-000000000000",
                 }
             ],
-            "r2_buckets": [{"binding": "FILES", "bucket_name": "verdict-local"}],
+            "r2_buckets": [{"binding": "FILES", "bucket_name": "cortex-local"}],
         }
         write_bundle(root)
         assert not (root / "rehearsal.js").exists()
@@ -448,7 +448,7 @@ def main():
                 "wrangler",
                 "d1",
                 "execute",
-                "verdict-local",
+                "cortex-local",
                 "--local",
                 "--file",
                 str(ROOT / "pilot" / "schema.sql"),
@@ -478,7 +478,7 @@ def main():
                         exercise(root, env, client, options.browser)
                     else:
                         assert client.get("/api/reviews").status_code == 403
-                        assert client.get("/_verdict/verdict.js").status_code == 403
+                        assert client.get("/_cortex/cortex.js").status_code == 403
                         assert client.post("/api/reviews", json={}).status_code == 403
                         assert client.post("/__rehearse", json={}).status_code == 403
                         assert client.get("/__rehearse/snapshot").status_code == 403

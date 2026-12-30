@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from package_cloud_pilot import ROOT, write_bundle
 
-from verdict.migration import file_entry, read_store, restore_store, sha256, write_snapshot
+from cortex.migration import file_entry, read_store, restore_store, sha256, write_snapshot
 
 HERE = Path(__file__).resolve().parent
 PILOT = runpy.run_path(str(HERE / "cloud-pilot-smoke.py"))
@@ -54,17 +54,17 @@ def check_install_metadata(reviewer, path):
     page.feed(reviewer.get(path).raise_for_status().text)
     touch_icons = [link["href"] for link in page.links if link.get("rel") == "apple-touch-icon"]
     assert len(touch_icons) == 2
-    assert touch_icons[0] == "/_verdict/apple-touch-icon.png"
+    assert touch_icons[0] == "/_cortex/apple-touch-icon.png"
     prefix, image = touch_icons[-1].split(",", 1)
     assert prefix == "data:image/png;base64"
     touch_icon = reviewer.get(touch_icons[0]).raise_for_status()
     assert touch_icon.headers["content-type"] == "image/png"
     assert base64.b64decode(image, validate=True) == touch_icon.content
-    assert touch_icon.content == (ROOT / "src/verdict/static/apple-touch-icon.png").read_bytes()
+    assert touch_icon.content == (ROOT / "src/cortex/static/apple-touch-icon.png").read_bytes()
 
     manifest = next(link for link in page.links if link.get("rel") == "manifest")
     assert manifest["crossorigin"] == "use-credentials"
-    assert manifest["href"] == "/_verdict/manifest.webmanifest"
+    assert manifest["href"] == "/_cortex/manifest.webmanifest"
     response = reviewer.get(manifest["href"]).raise_for_status()
     assert response.headers["content-type"] == "application/manifest+json"
     assert response.json()["start_url"] == "/"
@@ -146,8 +146,8 @@ def exercise(root, env, anonymous, operator, client, reviewer=None):
     if reviewer:
         for page in ("/", "/feed", "/list", f"/r/{rid}/"):
             check_install_metadata(reviewer, page)
-        assert anonymous.get("/_verdict/apple-touch-icon.png").status_code in (302, 401, 403)
-        assert anonymous.get("/_verdict/manifest.webmanifest").status_code in (302, 401, 403)
+        assert anonymous.get("/_cortex/apple-touch-icon.png").status_code in (302, 401, 403)
+        assert anonymous.get("/_cortex/manifest.webmanifest").status_code in (302, 401, 403)
         for review in source["reviews"]:
             link = "/r/" + review["state"]["id"] + "/"
             assert reviewer.get(link).status_code == 200
@@ -202,10 +202,10 @@ def local(root):
         "CLOUDFLARE_API_TOKEN": "local-only",
         "WRANGLER_LOG_PATH": str(root / "wrangler.log"),
         "WRANGLER_SEND_METRICS": "false",
-        "VERDICT_PUBLISH_HOOK": "",
+        "CORTEX_PUBLISH_HOOK": "",
     }
     config = {
-        "name": "verdict-local-rehearsal",
+        "name": "cortex-local-rehearsal",
         "main": "fixture.js",
         "compatibility_date": "2026-10-13",
         "workers_dev": False,
@@ -221,11 +221,11 @@ def local(root):
         "d1_databases": [
             {
                 "binding": "REVIEWS",
-                "database_name": "verdict-local",
+                "database_name": "cortex-local",
                 "database_id": "00000000-0000-4000-8000-000000000000",
             }
         ],
-        "r2_buckets": [{"binding": "FILES", "bucket_name": "verdict-local"}],
+        "r2_buckets": [{"binding": "FILES", "bucket_name": "cortex-local"}],
     }
     write_bundle(root)
     (root / "fixture.js").write_text(LOCAL_WORKER)
@@ -238,7 +238,7 @@ def local(root):
                 "wrangler",
                 "d1",
                 "execute",
-                "verdict-local",
+                "cortex-local",
                 "--local",
                 "--file",
                 str(ROOT / "pilot" / name),
@@ -274,11 +274,11 @@ def local(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rehearsal-origin", help="Dedicated hosted verdict-rehearsal Worker only")
+    parser.add_argument("--rehearsal-origin", help="Dedicated hosted cortex-rehearsal Worker only")
     args = parser.parse_args()
     if shutil.disk_usage(Path.cwd()).free < 2 * 1024**3 + 64 * 1024**2:
         parser.error("Need 2 GiB free after synthetic fixture staging")
-    with TemporaryDirectory(prefix="verdict-production-smoke-") as scratch:
+    with TemporaryDirectory(prefix="cortex-production-smoke-") as scratch:
         root = Path(scratch)
         if not args.rehearsal_origin:
             return local(root)
@@ -286,20 +286,20 @@ def main():
         if (
             origin.scheme != "https"
             or not origin.hostname
-            or not origin.hostname.startswith("verdict-rehearsal.")
+            or not origin.hostname.startswith("cortex-rehearsal.")
             or not origin.hostname.endswith(".workers.dev")
             or origin.netloc != origin.hostname
             or (origin.path not in ("", "/") or origin.query or origin.fragment)
         ):
-            parser.error("Use the dedicated HTTPS verdict-rehearsal Worker")
+            parser.error("Use the dedicated HTTPS cortex-rehearsal Worker")
         common = {"base_url": args.rehearsal_origin, "timeout": 30, "trust_env": False}
         with (
             httpx.Client(**common) as anonymous,
             httpx.Client(
-                **common, headers=json.loads(os.environ["VERDICT_OPERATOR_HEADERS"])
+                **common, headers=json.loads(os.environ["CORTEX_OPERATOR_HEADERS"])
             ) as operator,
             httpx.Client(
-                **common, headers=json.loads(os.environ["VERDICT_PROXY_HEADERS"])
+                **common, headers=json.loads(os.environ["CORTEX_PROXY_HEADERS"])
             ) as client,
         ):
             exercise(root, os.environ, anonymous, operator, client)

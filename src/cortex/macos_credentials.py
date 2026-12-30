@@ -1,4 +1,4 @@
-"""Verdict's per-user login Keychain credentials, accessed in the Aqua session."""
+"""Cortex's per-user login Keychain credentials, accessed in the Aqua session."""
 
 import json
 import os
@@ -14,11 +14,11 @@ from uuid import uuid4
 
 SECURITY = "/usr/bin/security"
 LAUNCHCTL = "/bin/launchctl"
-SERVICE = "com.verdict.proxy-headers"
+SERVICE = "com.cortex.proxy-headers"
 ACCOUNT = "access"
 HEADER_NAMES = {"CF-Access-Client-Id", "CF-Access-Client-Secret"}
 MAX_BYTES = 4096
-ERROR = "verdict: login Keychain credential operation failed"
+ERROR = "cortex: login Keychain credential operation failed"
 FAILURES = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
 
 

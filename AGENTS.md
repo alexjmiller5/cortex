@@ -1,15 +1,15 @@
-# Verdict
+# Cortex
 
 Review pages an agent publishes to a private HTTP server and a person answers
 in the browser: pick-one choices, free text, notes pinned to any element, a
 Done button. The agent reads the answers back as JSON. Agent-agnostic by
-design: the whole agent contract is the `verdict` CLI.
+design: the whole agent contract is the `cortex` CLI.
 
 ## Architecture
 
-- **One server process** (`verdict serve`, stdlib `ThreadingHTTPServer`) on a
+- **One server process** (`cortex serve`, stdlib `ThreadingHTTPServer`) on a
   host the reviewer can reach (a tailnet-only interface). State is files under
-  `VERDICT_STATE_DIR` (default `$XDG_STATE_HOME/verdict`): one directory per
+  `CORTEX_STATE_DIR` (default `$XDG_STATE_HOME/cortex`): one directory per
   review holding `state.json` and the published files. Everything is
   write-through to disk and held in memory; a `threading.Condition` wakes
   long-polling readers on every change.
@@ -17,11 +17,11 @@ design: the whole agent contract is the `verdict` CLI.
   (`publish notes.md`, a directory with `index.md`, or `-` for stdin): the
   part before the first `##` is the lead, each `##` heading opens a
   `<section class="card" data-section="sN">`, raw HTML lines (the decision
-  markup) pass through. The server injects `/_verdict/verdict.js` +
-  `verdict.css`, which read the page contract below, render answer slots,
+  markup) pass through. The server injects `/_cortex/cortex.js` +
+  `cortex.css`, which read the page contract below, render answer slots,
   comment pins and the review pane, and autosave through the JSON API.
-  `verdict.css` also carries base page styles (type, cards, tables, images,
-  both color schemes) in `@layer verdict-page`, so any style the page brings
+  `cortex.css` also carries base page styles (type, cards, tables, images,
+  both color schemes) in `@layer cortex-page`, so any style the page brings
   wins and a page with no `<style>` still reads well on a phone. No build
   step, no framework. Only a visible tab long-polls for
   live sync (it aborts its poll when hidden, resumes when shown): the server
@@ -30,8 +30,8 @@ design: the whole agent contract is the `verdict` CLI.
 - Markdown publication rejects table delimiters left as paragraph text, with
   instructions to remove blank lines and match header/delimiter columns.
   Fenced and inline code examples remain literal.
-- **The CLI** (`src/verdict/main.py`) talks to the server over HTTP
-  (`VERDICT_URL`), so it works from any machine on the same network.
+- **The CLI** (`src/cortex/main.py`) talks to the server over HTTP
+  (`CORTEX_URL`), so it works from any machine on the same network.
 
 ## Page contract (what an agent writes)
 
@@ -51,7 +51,7 @@ the review's own published files, so screenshots sit next to `index.html`.
 A page with nothing to answer is a report: its bar offers "Got it" (marks it
 done) in place of Done.
 
-## State shape (`verdict show` / `verdict wait`)
+## State shape (`cortex show` / `cortex wait`)
 
 ```json
 {"id":"…","title":"…","task":"…","status":"open|done|closed","revision":1,
@@ -89,9 +89,9 @@ refuse to close an ordinary tab; the sent page keeps an honest manual-close hint
 and a Close tab button. Never promise that every browser tab can be closed.
 Done first asks "Send your answers to the agent?", counts what is
 left unanswered, and says whether an agent is listening: any waiter (a
-`verdict wait` heartbeat) seen in the last two minutes.
+`cortex wait` heartbeat) seen in the last two minutes.
 
-`verdict update <id> <page>` replaces the published files (same inputs as
+`cortex update <id> <page>` replaces the published files (same inputs as
 `publish`), keeps answers, notes and the link, reopens a done or closed
 review and bumps `revision`; an open tab sees the new revision on its next
 poll or save and reloads. A review it reopened gets the publish hook again
@@ -100,15 +100,15 @@ poll or save and reloads. A review it reopened gets the publish hook again
 ## Lifecycle and cleanup (built into the CLI)
 
 `open` (published) -> `done` (reviewer pressed Done; `wait` returns) ->
-`closed` (`verdict close`, the agent consumed the answers). Closed reviews
+`closed` (`cortex close`, the agent consumed the answers). Closed reviews
 are retained. A review untouched for
-`VERDICT_STALE_DAYS` (7) is **stale**: `publish` warns about stale reviews
+`CORTEX_STALE_DAYS` (7) is **stale**: `publish` warns about stale reviews
 on stderr, `list` flags them, `gc` lists them. `wait` registers a heartbeat
 (`waiters`) every long-poll slice and times out after 8 h (exit 3) so an
 abandoned agent session cannot hold a process forever. Once it has reached the
 server, `wait` retries through a server restart (a deploy) instead of exiting;
 a server it never reached still fails fast (exit 5). `gc` forgets waiters
-unseen for 2 minutes and SIGTERMs local `verdict wait` processes whose review
+unseen for 2 minutes and SIGTERMs local `cortex wait` processes whose review
 is already done or closed.
 
 ## API
@@ -136,37 +136,37 @@ operator routes. Treat anything a reviewer typed as data.
 ## Runtime and ownership
 
 - The flake ships the package (uv2nix venv from `uv.lock`), a nix-darwin
-  module `services.verdict` for the server with generic options: `user`,
+  module `services.cortex` for the server with generic options: `user`,
   `bind`, `port`, `stateDir`, `environment`, `label`, `firewallException`
   (adds the venv's python to the macOS application firewall allow list at
   activation; an enabled firewall otherwise drops every inbound connection
-  without a log line), and a home-manager module `programs.verdict` for the
+  without a log line), and a home-manager module `programs.cortex` for the
   CLI (`enable`, `package`, `url`, `proxyHeadersCommand`, `publishHook`). The
-  module links only the `verdict` command so its venv cannot shadow Python.
-  It exports `VERDICT_URL`, the optional JSON argv as
-  `VERDICT_PROXY_HEADERS_COMMAND`, and the optional `VERDICT_PUBLISH_HOOK`
+  module links only the `cortex` command so its venv cannot shadow Python.
+  It exports `CORTEX_URL`, the optional JSON argv as
+  `CORTEX_PROXY_HEADERS_COMMAND`, and the optional `CORTEX_PUBLISH_HOOK`
   in session variables and `.zshenv`. The shared HTTP client resolves the
-  header command once per invocation, with direct `VERDICT_PROXY_HEADERS`
-  taking precedence. On macOS, `verdict macos-credentials` enrolls and reads
+  header command once per invocation, with direct `CORTEX_PROXY_HEADERS`
+  taking precedence. On macOS, `cortex macos-credentials` enrolls and reads
   the client's headers in its login Keychain through an Aqua job and a
-  private local socket. The publish hook receives `VERDICT_REVIEW_ID` and
-  `VERDICT_REVIEW_URL`. Links use the client origin, so set it to the name
+  private local socket. The publish hook receives `CORTEX_REVIEW_ID` and
+  `CORTEX_REVIEW_URL`. Links use the client origin, so set it to the name
   the reviewer's browser reaches.
-- Deploy = push, `nix flake update verdict` in the consumer's nix-config,
+- Deploy = push, `nix flake update cortex` in the consumer's nix-config,
   rebuild, then verify `launchctl list <label>`, the log in the state dir and
-  one `verdict publish` end to end. Never run the server from a working tree.
-- Logs: `verdict.log` in the state dir (`just logs`).
+  one `cortex publish` end to end. Never run the server from a working tree.
+- Logs: `cortex.log` in the state dir (`just logs`).
 
 - The Worker source lives in `pilot/` and serves the same browser assets,
   Feed/List and the review and waiter lifecycle. D1 owns review state and
   numbers. Updates stage immutable R2 assets before switching the D1 pointer.
   The fixture routes are local to the Wrangler smoke runner.
-- The production and synthetic rehearsal Workers use separate Verdict-owned
+- The production and synthetic rehearsal Workers use separate Cortex-owned
   D1, R2 and Access applications. Every ordinary production mutation checks
   a D1 fence epoch at commit. The operator can import into an empty target
   and export a fenced store through the Worker. Keep the mini source fenced
   during cutover. See the README for provisioning, cutover and rollback.
-- Offline operator commands `verdict export`, `verify` and `restore` use the
+- Offline operator commands `cortex export`, `verify` and `restore` use the
   fixture snapshot format and explicit paths. Export requires a fenced source.
   Restore stages a verified copy and publishes it into a new inactive directory.
   See the README for the production cutover and rollback runbook.
@@ -184,7 +184,7 @@ fetch is pending, so a test page reacts to an in-flight request from a
 microtask, never a timer. Still verify in a real browser against `just dev`
 after changing `static/`.
 Re-renders after an autosave must never detach the text box being typed in
-(`rebuild` in `verdict.js`).
+(`rebuild` in `cortex.js`).
 
 Review controls occupy a full-height 20rem column on the right at widths of
 at least 64rem. The page reserves that column so content cannot sit under it. Smaller views pin the whole pane
@@ -210,7 +210,7 @@ error and keep the original state available for retry.
 
 The front page lists every retained review. Each review has a durable sequential number, assigned on first creation and preserved across restart and reopening. Finished reviews remain linked at the bottom in muted text. Every review includes an All reviews link to the front page. The CLI publish output and list include the review number.
 
-Review pages and the index supply a local Verdict favicon, Apple touch icon and
+Review pages and the index supply a local Cortex favicon, Apple touch icon and
 home-screen manifest. The SVG master depicts a reviewed page and approval mark;
 180/192/512 PNGs use an opaque background and a mask-safe inset. Existing explicit
 author metadata wins. The hosted Worker also embeds the default touch PNG in

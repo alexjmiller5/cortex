@@ -1,13 +1,13 @@
 set shell := ["bash", "-cu"]
-export UV_PROJECT_ENVIRONMENT := env_var("HOME") + "/.cache/uv-venvs/verdict"
-export PYTHONPYCACHEPREFIX := env_var("HOME") + "/.cache/pycache/verdict"
+export UV_PROJECT_ENVIRONMENT := env_var("HOME") + "/.cache/uv-venvs/cortex"
+export PYTHONPYCACHEPREFIX := env_var("HOME") + "/.cache/pycache/cortex"
 
 default:
     @just --list
 
-# The server with the caller's environment (VERDICT_BIND, VERDICT_PORT, VERDICT_STATE_DIR)
+# The server with the caller's environment (CORTEX_BIND, CORTEX_PORT, CORTEX_STATE_DIR)
 dev:
-    uv run verdict serve
+    uv run cortex serve
 
 test:
     uv run pytest -p no:cacheprovider
@@ -21,10 +21,10 @@ fmt:
 
 # Tail the installed server's log (on the host that runs it)
 logs:
-    tail -F "${XDG_STATE_HOME:-$HOME/.local/state}/verdict/verdict.log"
+    tail -F "${XDG_STATE_HOME:-$HOME/.local/state}/cortex/cortex.log"
 
 # --- project-specific ---
 
-# Provision or verify Verdict-owned Cloudflare resources using operator auth.
+# Provision or verify Cortex-owned Cloudflare resources using operator auth.
 cloud target action:
     uv run scripts/cf-production.py "{{target}}" "{{action}}"

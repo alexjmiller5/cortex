@@ -1,23 +1,23 @@
-# nix-darwin module: the Verdict server as a kept-alive launchd user agent
-# (`verdict serve`). Options are generic; the consumer supplies the bind
+# nix-darwin module: the Cortex server as a kept-alive launchd user agent
+# (`cortex serve`). Options are generic; the consumer supplies the bind
 # address (a private interface, e.g. the host's tailnet IP) and the port.
-# Agents get the CLI and VERDICT_URL from the home-manager module (home.nix),
+# Agents get the CLI and CORTEX_URL from the home-manager module (home.nix),
 # on this machine as on any other.
 self:
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.services.verdict;
-  exe = lib.getExe' cfg.package "verdict";
+  cfg = config.services.cortex;
+  exe = lib.getExe' cfg.package "cortex";
 in
 {
-  options.services.verdict = {
-    enable = lib.mkEnableOption "the Verdict review server";
+  options.services.cortex = {
+    enable = lib.mkEnableOption "the Cortex review server";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      description = "The installed Verdict package (server and CLI).";
+      description = "The installed Cortex package (server and CLI).";
     };
 
     user = lib.mkOption {
@@ -41,20 +41,20 @@ in
 
     stateDir = lib.mkOption {
       type = lib.types.str;
-      default = "/Users/${cfg.user}/.local/state/verdict";
-      defaultText = lib.literalExpression ''"/Users/''${user}/.local/state/verdict"'';
-      description = "Reviews and the log (XDG state dir), exported as VERDICT_STATE_DIR.";
+      default = "/Users/${cfg.user}/.local/state/cortex";
+      defaultText = lib.literalExpression ''"/Users/''${user}/.local/state/cortex"'';
+      description = "Reviews and the log (XDG state dir), exported as CORTEX_STATE_DIR.";
     };
 
     environment = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };
-      description = "Extra server settings (VERDICT_* variables, e.g. VERDICT_STALE_DAYS).";
+      description = "Extra server settings (CORTEX_* variables, e.g. CORTEX_STALE_DAYS).";
     };
 
     label = lib.mkOption {
       type = lib.types.str;
-      default = "org.example.verdict";
+      default = "org.example.cortex";
       description = "launchd Label; immutable once shipped.";
     };
 
@@ -82,14 +82,14 @@ in
       /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp "$_vd_py" >/dev/null 2>&1 || true
     '');
 
-    launchd.user.agents.verdict.serviceConfig = {
+    launchd.user.agents.cortex.serviceConfig = {
       Label = cfg.label;
       ProgramArguments = [ exe "serve" ];
       EnvironmentVariables = {
         HOME = "/Users/${cfg.user}";
-        VERDICT_BIND = cfg.bind;
-        VERDICT_PORT = toString cfg.port;
-        VERDICT_STATE_DIR = cfg.stateDir;
+        CORTEX_BIND = cfg.bind;
+        CORTEX_PORT = toString cfg.port;
+        CORTEX_STATE_DIR = cfg.stateDir;
       } // cfg.environment;
       RunAtLoad = true;
       KeepAlive = true;
@@ -97,8 +97,8 @@ in
       ThrottleInterval = 30;
       ProcessType = "Background";
       WorkingDirectory = cfg.stateDir;
-      StandardOutPath = "${cfg.stateDir}/verdict.log";
-      StandardErrorPath = "${cfg.stateDir}/verdict.log";
+      StandardOutPath = "${cfg.stateDir}/cortex.log";
+      StandardErrorPath = "${cfg.stateDir}/cortex.log";
     };
   };
 }

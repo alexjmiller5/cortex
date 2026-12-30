@@ -20,7 +20,7 @@
 }
 /* Base styles for the agent's page, so Markdown and bare HTML read well on a
    phone in either theme. Layered: any style the page brings wins. */
-@layer verdict-page {
+@layer cortex-page {
   :root { color-scheme: light dark; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1.25rem 1rem; color: var(--vd-fg); background: var(--vd-bg); }
   h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
@@ -100,7 +100,7 @@ body.vd-done .vd-slot button:not(.vd-note) { opacity: .7; }
 .vd-general[hidden] { display: none; }
 .vd-pane-toggle { flex: 0 0 auto; display: grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem; }
 .vd-pane-arrow { display: block; width: 1.25rem; height: 1.25rem; background: currentColor;
-  mask: url("/_verdict/chevron-right.svg") center / contain no-repeat; transform: rotate(90deg); }
+  mask: url("/_cortex/chevron-right.svg") center / contain no-repeat; transform: rotate(90deg); }
 .vd-collapsed .vd-pane-arrow { transform: rotate(-90deg); }
 .vd-bar { max-height: 70dvh; overflow-y: auto; box-sizing: border-box; }
 @media (min-width: 64rem) {
@@ -139,11 +139,11 @@ html:has(.vd-index) { overflow-y: scroll; }
   width: 2.75rem; min-height: 2.75rem; padding: 0; font-size: 0; }
 .vd-collapsed .vd-row > button::before { content: ""; position: absolute; inset: 0; margin: auto; display: block; width: 1.25rem; height: 1.25rem;
   background: currentColor; mask: var(--vd-action-icon) center / contain no-repeat; }
-.vd-toggle { --vd-action-icon: url("/_verdict/action-comment.svg"); }
-.vd-accept-action { --vd-action-icon: url("/_verdict/action-accept.svg"); }
-.vd-submit-action { --vd-action-icon: url("/_verdict/action-submit.svg"); }
-.vd-reopen-action { --vd-action-icon: url("/_verdict/action-reopen.svg"); }
-.vd-close-tab { --vd-action-icon: url("/_verdict/action-close.svg"); }
+.vd-toggle { --vd-action-icon: url("/_cortex/action-comment.svg"); }
+.vd-accept-action { --vd-action-icon: url("/_cortex/action-accept.svg"); }
+.vd-submit-action { --vd-action-icon: url("/_cortex/action-submit.svg"); }
+.vd-reopen-action { --vd-action-icon: url("/_cortex/action-reopen.svg"); }
+.vd-close-tab { --vd-action-icon: url("/_cortex/action-close.svg"); }
 .vd-feed-embedded .vd-bar { height: auto; }
 .vd-feed-embedded .vd-bar.vd-collapsed { width: 3.5rem; }
 

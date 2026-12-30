@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["httpx"]
 # ///
-"""Repair or provision the Verdict fields through project bootstrap."""
+"""Repair or provision the Cortex fields through project bootstrap."""
 
 import json
 import os
@@ -12,20 +12,20 @@ import sys
 import httpx
 
 OPERATOR = "op://4eeyrkqibibn7k4j6rz2fbzvxm/mxxpo6neiz3grdyrjj7rv7nume/credential"
-PRODUCTION_CI = "Verdict CI Cloudflare Production Token"
-HOSTED_WORKERS = ("verdict", "verdict-rehearsal")
+PRODUCTION_CI = "Cortex CI Cloudflare Production Token"
+HOSTED_WORKERS = ("cortex", "cortex-rehearsal")
 BOOTSTRAP_TOKENS = {
-    "production-operator": ("Verdict Migration Operator", "VERDICT_PRODUCTION_OPERATOR", "8760h"),
-    "rehearsal-operator": ("Verdict Rehearsal Operator", "VERDICT_REHEARSAL_OPERATOR", "168h"),
-    "rehearsal-cli": ("Verdict Rehearsal CLI", "VERDICT_REHEARSAL_CLI", "168h"),
+    "production-operator": ("Cortex Migration Operator", "CORTEX_PRODUCTION_OPERATOR", "8760h"),
+    "rehearsal-operator": ("Cortex Rehearsal Operator", "CORTEX_REHEARSAL_OPERATOR", "168h"),
+    "rehearsal-cli": ("Cortex Rehearsal CLI", "CORTEX_REHEARSAL_CLI", "168h"),
 }
-CLIENT_TOKENS = {"mini": "Verdict Mini CLI", "laptop": "Verdict Laptop CLI"}
+CLIENT_TOKENS = {"mini": "Cortex Mini CLI", "laptop": "Cortex Laptop CLI"}
 API = "https://api.cloudflare.com/client/v4"
 
 
 def operator_client():
     token = (
-        os.environ.get("VERDICT_PROVISION_TOKEN")
+        os.environ.get("CORTEX_PROVISION_TOKEN")
         or subprocess.run(
             ["op", "read", OPERATOR], check=True, capture_output=True, text=True
         ).stdout.strip()
@@ -46,7 +46,7 @@ def account_id(api):
         return account
     accounts = response_result(api.get("/accounts"))
     if len(accounts) != 1:
-        raise SystemExit("Set CLOUDFLARE_ACCOUNT_ID to select the Verdict account")
+        raise SystemExit("Set CLOUDFLARE_ACCOUNT_ID to select the Cortex account")
     return accounts[0]["id"]
 
 
@@ -69,7 +69,7 @@ def deploy_token(api, account):
     workers = response_result(api.get(f"{prefix}/workers/workers"))
     selected = [entry for entry in workers if entry["name"] in names]
     if sorted(entry["name"] for entry in selected) != sorted(names):
-        raise SystemExit("Expected one existing Worker per Verdict target")
+        raise SystemExit("Expected one existing Worker per Cortex target")
     groups = response_result(api.get(f"{prefix}/tokens/permission_groups"))
     editor = [group for group in groups if group["name"] == "Workers Editor"]
     if len(editor) != 1:
@@ -119,9 +119,9 @@ def enroll_client(api, account, role, recipient):
     label = CLIENT_TOKENS[role]
     env = os.environ.copy()
     provisioning_vars = {
-        "VERDICT_PROVISION_TOKEN",
-        "VERDICT_OPERATOR_HEADERS",
-        "VERDICT_PROXY_HEADERS",
+        "CORTEX_PROVISION_TOKEN",
+        "CORTEX_OPERATOR_HEADERS",
+        "CORTEX_PROXY_HEADERS",
         "CLOUDFLARE_API_TOKEN",
         "CLOUDFLARE_API_KEY",
         "OP_SERVICE_ACCOUNT_TOKEN",
@@ -132,7 +132,7 @@ def enroll_client(api, account, role, recipient):
         if (
             name in provisioning_vars
             or name.startswith("OP_SESSION_")
-            or name.startswith("VERDICT_")
+            or name.startswith("CORTEX_")
             and name.endswith("_CLIENT_SECRET")
         ):
             del env[name]
@@ -181,7 +181,7 @@ def main():
             *(
                 "account-id",
                 "production-api-token",
-                "VERDICT_REVIEWER",
+                "CORTEX_REVIEWER",
                 *names,
             ),
             sep="\n",
@@ -217,8 +217,8 @@ def main():
     if len(sys.argv) != 3 or sys.argv[1] != "--field":
         raise SystemExit("Usage: provision.py --list | --field NAME")
     field = sys.argv[2]
-    if field == "VERDICT_REVIEWER":
-        email = os.environ.get("VERDICT_REVIEWER")
+    if field == "CORTEX_REVIEWER":
+        email = os.environ.get("CORTEX_REVIEWER")
         if not email:
             raise SystemExit(
                 "Resolve the authenticated Cloudflare reviewer's email before bootstrap"

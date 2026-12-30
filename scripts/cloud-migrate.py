@@ -1,4 +1,4 @@
-"""Transfer an offline Verdict checkpoint through a dedicated Access operator identity."""
+"""Transfer an offline Cortex checkpoint through a dedicated Access operator identity."""
 
 import argparse
 import base64
@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from verdict.migration import (
+from cortex.migration import (
     REVIEW_ID,
     file_entry,
     read_json,
@@ -148,7 +148,7 @@ def readback(api):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("origin", help="HTTPS origin of the Verdict Worker")
+    parser.add_argument("origin", help="HTTPS origin of the Cortex Worker")
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("status", "fence"):
         sub.add_parser(command)
@@ -170,10 +170,10 @@ def main():
     ):
         parser.error("Use an HTTPS origin without path, credentials, query or fragment")
     try:
-        headers = json.loads(os.environ.get("VERDICT_OPERATOR_HEADERS", "{}"))
+        headers = json.loads(os.environ.get("CORTEX_OPERATOR_HEADERS", "{}"))
         require(
             isinstance(headers, dict) and bool(headers),
-            "VERDICT_OPERATOR_HEADERS must provide operator Access headers",
+            "CORTEX_OPERATOR_HEADERS must provide operator Access headers",
         )
         with httpx.Client(
             base_url=args.origin,
@@ -218,8 +218,8 @@ def main():
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, OperationError) as report:
         # Snapshot validation and transport exceptions can include private paths or response text.
         if isinstance(report, OperationError):
-            parser.exit(1, f"Verdict {args.command}: {report}\n")
-        parser.exit(1, f"Verdict {args.command}: input or verification failed\n")
+            parser.exit(1, f"Cortex {args.command}: {report}\n")
+        parser.exit(1, f"Cortex {args.command}: input or verification failed\n")
 
 
 if __name__ == "__main__":

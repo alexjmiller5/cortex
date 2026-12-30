@@ -13,7 +13,7 @@ const types = {
 const json = (value, status = 200) => Response.json(value, { status, headers });
 const error = (message, status) => json({ error: message }, status);
 const time = () => new Date().toISOString();
-const clientTags = '<link rel="stylesheet" href="/_verdict/verdict.css"><script defer src="/_verdict/verdict.js"></script>';
+const clientTags = '<link rel="stylesheet" href="/_cortex/cortex.css"><script defer src="/_cortex/cortex.js"></script>';
 const navigation = '<nav class="vd-home"><a href="/">All reviews</a></nav>';
 
 function contentType(name) {
@@ -170,14 +170,14 @@ const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({
 
 const metadata = {
   viewport: '<meta name="viewport" content="width=device-width, initial-scale=1">',
-  icon: '<link rel="icon" type="image/svg+xml" href="/_verdict/favicon.svg">',
+  icon: '<link rel="icon" type="image/svg+xml" href="/_cortex/favicon.svg">',
   // The iOS share sheet can resolve the inline icon without the browser's Access cookie.
-  "apple-touch-icon": '<link rel="apple-touch-icon" sizes="180x180" href="/_verdict/apple-touch-icon.png">'
+  "apple-touch-icon": '<link rel="apple-touch-icon" sizes="180x180" href="/_cortex/apple-touch-icon.png">'
     + `<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,${assets["apple-touch-icon.png"]}">`,
-  manifest: '<link rel="manifest" href="/_verdict/manifest.webmanifest" crossorigin="use-credentials">',
+  manifest: '<link rel="manifest" href="/_cortex/manifest.webmanifest" crossorigin="use-credentials">',
   "theme-color": '<meta name="theme-color" content="#10213d">',
   "apple-mobile-web-app-capable": '<meta name="apple-mobile-web-app-capable" content="yes">',
-  "apple-mobile-web-app-title": '<meta name="apple-mobile-web-app-title" content="Verdict">',
+  "apple-mobile-web-app-title": '<meta name="apple-mobile-web-app-title" content="Cortex">',
 };
 
 function indexPage(reviews) {
@@ -191,7 +191,7 @@ function indexPage(reviews) {
       + `<button type="button" data-action="${action.toLowerCase()}" aria-label="${action} review #${number}">${action}</button></li>`;
   }).join("");
   return new Response(
-    '<!doctype html><meta charset=utf-8><title>Verdict</title>' + Object.values(metadata).join("") + clientTags
+    '<!doctype html><meta charset=utf-8><title>Cortex</title>' + Object.values(metadata).join("") + clientTags
     + '<main class=vd-index><h1>Reviews</h1><div class="vd-view-switch" role="group" aria-label="Review view">'
     + '<button type="button" data-view="list" aria-pressed="true" aria-controls="vd-list">List</button>'
     + '<button type="button" data-view="feed" aria-pressed="false" aria-controls="vd-feed">Feed</button></div>'
@@ -288,8 +288,8 @@ async function route(request, env) {
     const { stale_days = 7 } = await request.json();
     return collectReviews(env, Number(stale_days));
   }
-  if (method === "GET" && path.startsWith("/_verdict/")) {
-    const name = path.slice("/_verdict/".length);
+  if (method === "GET" && path.startsWith("/_cortex/")) {
+    const name = path.slice("/_cortex/".length);
     if (Object.hasOwn(assets, name)) {
       const bytes = Uint8Array.from(atob(assets[name]), c => c.charCodeAt(0));
       return new Response(bytes, { headers: { ...headers, "Content-Type": contentType(name) } });

@@ -1,4 +1,4 @@
-"""Package the Verdict Cloudflare Worker and its bundled review assets."""
+"""Package the Cortex Cloudflare Worker and its bundled review assets."""
 
 import argparse
 import base64
@@ -19,7 +19,7 @@ def write_bundle(destination):
         shutil.copy(ROOT / "pilot" / module, destination / module)
     assets = {
         item.name: base64.b64encode(item.read_bytes()).decode()
-        for item in (ROOT / "src" / "verdict" / "static").iterdir()
+        for item in (ROOT / "src" / "cortex" / "static").iterdir()
         if item.is_file()
     }
     (destination / "assets.js").write_text("export default " + json.dumps(assets) + ";\n")
@@ -44,18 +44,18 @@ def main():
     parser.add_argument("--target", choices=("rehearsal", "production"), required=True)
     args = parser.parse_args()
     target = args.target
-    prefix = f"VERDICT_{target.upper()}_"
+    prefix = f"CORTEX_{target.upper()}_"
     database_id = os.environ.get(prefix + "D1_ID")
     if not database_id:
         raise SystemExit(f"Set {prefix}D1_ID to the target database UUID")
-    name = {"rehearsal": "verdict-rehearsal", "production": "verdict"}[target]
+    name = {"rehearsal": "cortex-rehearsal", "production": "cortex"}[target]
     access = {
         "ACCESS_AUDIENCE": os.environ.get(prefix + "ACCESS_AUDIENCE", ""),
         "ACCESS_ISSUER": os.environ.get(prefix + "ACCESS_ISSUER", ""),
         "CLI_CLIENT_ID": os.environ.get(prefix + "CLI_CLIENT_ID", ""),
     }
     enabled = os.environ.get(prefix + "ENABLED") == "true"
-    reviewer = os.environ.get("VERDICT_REVIEWER")
+    reviewer = os.environ.get("CORTEX_REVIEWER")
     if not reviewer:
         raise SystemExit("Resolve the verified reviewer before packaging")
     access["REVIEWER_EMAIL_SHA256"] = sha256(reviewer.encode()).hexdigest()

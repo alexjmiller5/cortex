@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from verdict.main import cli
-from verdict.store import Store
+from cortex.main import cli
+from cortex.store import Store
 
 
 def tree(root):
@@ -57,7 +57,7 @@ def source(tmp_path):
 def test_offline_cli_round_trip(tmp_path, source, monkeypatch, capsys):
     artifact, destination = tmp_path / "snapshot.json", tmp_path / "fresh"
     original = tree(source)
-    monkeypatch.setenv("VERDICT_URL", "invalid")
+    monkeypatch.setenv("CORTEX_URL", "invalid")
     with monkeypatch.context() as patch:
         patch.setattr(Store, "__init__", lambda *_: pytest.fail("opened a writable Store"))
         assert cli(["export", str(source), str(artifact), "--fenced"]) == 0
@@ -144,7 +144,7 @@ def test_invalid_source_never_publishes(tmp_path, source, defect):
 
 
 def test_interrupted_stage_is_unpublished_and_retries(tmp_path, source, monkeypatch):
-    from verdict import migration
+    from cortex import migration
 
     artifact, dest = tmp_path / "snapshot.json", tmp_path / "fresh"
     assert cli(["export", str(source), str(artifact), "--fenced"]) == 0
@@ -164,7 +164,7 @@ def test_interrupted_stage_is_unpublished_and_retries(tmp_path, source, monkeypa
 
 
 def test_destination_created_during_restore_is_preserved(tmp_path, source, monkeypatch):
-    from verdict import migration
+    from cortex import migration
 
     artifact, dest = tmp_path / "snapshot.json", tmp_path / "fresh"
     assert cli(["export", str(source), str(artifact), "--fenced"]) == 0
@@ -193,7 +193,7 @@ def test_empty_source_retains_deleted_high_water_mark(tmp_path):
 def test_expected_digest_covers_state_and_low_disk_leaves_no_destination(
     tmp_path, source, monkeypatch
 ):
-    from verdict import migration
+    from cortex import migration
 
     artifact, dest = tmp_path / "snapshot.json", tmp_path / "fresh"
     assert cli(["export", str(source), str(artifact), "--fenced"]) == 0
@@ -217,8 +217,8 @@ def test_killed_restore_can_retry_with_private_staging_left_behind(tmp_path, sou
             """
 import os
 import sys
-from verdict import migration
-from verdict.main import cli
+from cortex import migration
+from cortex.main import cli
 
 write = migration.write_files
 def kill_after_write(folder, files):
@@ -238,7 +238,7 @@ sys.exit(cli(sys.argv[1:]))
     )
     assert interrupted.returncode == 75
     assert not dest.exists()
-    [stage] = tmp_path.glob(".verdict-restore-*")
+    [stage] = tmp_path.glob(".cortex-restore-*")
     assert stage.stat().st_mode & 0o777 == 0o700
     assert list(stage.glob("reviews/*/files/index.html"))
     assert cli(["restore", str(artifact), str(dest), "--inactive"]) == 0
@@ -260,7 +260,7 @@ def test_unreadable_asset_directory_refuses_export(tmp_path, source, monkeypatch
 
 
 def test_staged_attachment_mismatch_refuses_publish(tmp_path, source, monkeypatch):
-    from verdict import migration
+    from cortex import migration
 
     artifact, dest = tmp_path / "snapshot.json", tmp_path / "fresh"
     assert cli(["export", str(source), str(artifact), "--fenced"]) == 0
