@@ -39,6 +39,13 @@ def check_files(files: dict[str, bytes]) -> None:
             raise ValueError(f"bad file name: {name}")
 
 
+def reply_label(value) -> str | None:
+    """Opaque to Cortex: stored, returned and sent back in the notice, never parsed."""
+    if value is not None and (not isinstance(value, str) or len(value) > 600):
+        raise ValueError("reply_to must be a string of at most 600 characters")
+    return value or None
+
+
 def write_files(folder: Path, files: dict[str, bytes]) -> None:
     folder.mkdir(parents=True)
     for name, content in files.items():
@@ -81,8 +88,11 @@ class Store:
 
     # --- lifecycle -------------------------------------------------------
 
-    def create(self, title: str, task: str | None, files: dict[str, bytes]) -> str:
+    def create(
+        self, title: str, task: str | None, files: dict[str, bytes], reply_to: str | None = None
+    ) -> str:
         check_files(files)
+        reply_to = reply_label(reply_to)
         rid = secrets.token_urlsafe(6).replace("-", "a").replace("_", "b")
         write_files(self.reviews_dir / rid / "files", files)
         created = stamp(now())
@@ -101,6 +111,8 @@ class Store:
             "comments": [],
             "general": "",
             "waiters": {},
+            "reply_to": reply_to,
+            "notified_at": None,
         }
         with self.cond:
             state["number"] = self._next_number()
@@ -113,10 +125,16 @@ class Store:
             state = self.states.get(rid)
             return self._public(state) if state else None
 
-    def list(self, *, after: int = 0) -> list[dict]:
+    def list(self, *, after: int = 0, done_after: datetime | None = None) -> list[dict]:
         with self.cond:
             summaries = [
-                self._public(s, summary=True) for s in self.states.values() if s["number"] > after
+                self._public(s, summary=True)
+                for s in self.states.values()
+                if s["number"] > after
+                and (
+                    done_after is None
+                    or (s["status"] == "done" and parse(s["done_at"]) > done_after)
+                )
             ]
         return sorted(summaries, key=lambda s: s["created"], reverse=True)
 
@@ -139,16 +157,25 @@ class Store:
                 state["general"] = str(patch["general"])
             status = patch.get("status")
             if status in ("open", "done") and state["status"] != "closed":
+                if status != state["status"]:
+                    state["notified_at"] = None
                 state["status"] = status
                 state["done_at"] = stamp(now()) if status == "done" else None
             self._bump(state)
             return self._public(state)
 
-    def replace(self, rid: str, files: dict[str, bytes], title: str | None = None) -> bool:
+    def replace(
+        self,
+        rid: str,
+        files: dict[str, bytes],
+        title: str | None = None,
+        reply_to: str | None = None,
+    ) -> bool:
         """Swap in a new page, keep answers and notes, reopen; True if it was finished."""
         with self.cond:
             state = self._state(rid)
             check_files(files)
+            reply_to = reply_label(reply_to)
             folder = self.reviews_dir / rid / "files"
             fresh, old = folder.with_name("files.new"), folder.with_name("files.old")
             shutil.rmtree(fresh, ignore_errors=True)
@@ -157,10 +184,12 @@ class Store:
             fresh.rename(folder)
             shutil.rmtree(old, ignore_errors=True)
             reopened = state["status"] != "open"
-            state.update(status="open", done_at=None, closed_at=None)
+            state.update(status="open", done_at=None, closed_at=None, notified_at=None)
             state["revision"] = state.get("revision", 1) + 1
             if title:
                 state["title"] = title
+            if reply_to:
+                state["reply_to"] = reply_to
             self._bump(state)
             return reopened
 
@@ -176,7 +205,7 @@ class Store:
     def reopen(self, rid: str) -> dict:
         with self.cond:
             state = self._state(rid)
-            state.update(status="open", done_at=None, closed_at=None)
+            state.update(status="open", done_at=None, closed_at=None, notified_at=None)
             self._bump(state)
             return self._public(state)
 
@@ -229,6 +258,28 @@ class Store:
             if closed:
                 state["closed_at"] = stamp(closed)
             self._write(state)
+
+    # --- finished-review notices -----------------------------------------
+
+    def due_notices(self) -> list[tuple[str, str, str]]:
+        """(id, reply_to, done_at) of reviews finished in the last 24 hours and not yet told."""
+        cutoff = now() - timedelta(hours=24)
+        with self.cond:
+            return [
+                (s["id"], s["reply_to"], s["done_at"])
+                for s in self.states.values()
+                if s["status"] == "done"
+                and s.get("reply_to")
+                and not s.get("notified_at")
+                and parse(s["done_at"]) > cutoff
+            ]
+
+    def notified(self, rid: str, done_at: str) -> None:
+        with self.cond:
+            state = self.states.get(rid)
+            if state and state["done_at"] == done_at:
+                state["notified_at"] = stamp(now())
+                self._write(state)
 
     # --- garbage collection ----------------------------------------------
 

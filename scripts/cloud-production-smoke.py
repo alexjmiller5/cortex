@@ -230,7 +230,7 @@ def local(root):
     write_bundle(root)
     (root / "fixture.js").write_text(LOCAL_WORKER)
     (root / "wrangler.json").write_text(json.dumps(config))
-    for name in ("schema.sql", "migration.sql"):
+    for name in ("schema.sql", "migration.sql", "notify.sql"):
         PILOT["command"](
             root,
             env,

@@ -121,6 +121,8 @@ def publish(args, settings: Settings) -> int:
     title = args.title or guess_title(files, "Review" if args.path == "-" else Path(args.path).stem)
     with client(settings) as http:
         body = {"title": title, "task": args.task, "files": encode(files)}
+        if settings.reply_to:
+            body["reply_to"] = settings.reply_to
         r = http.post("/api/reviews", json=body)
         r.raise_for_status()
         review = r.json()
@@ -131,12 +133,16 @@ def publish(args, settings: Settings) -> int:
         warn_stale(http, settings)
     if settings.publish_hook:
         run_publish_hook(settings.publish_hook, review)
+    elif settings.reply_to:
+        print("the page's agent is told when it is finished", file=sys.stderr)
     return 0
 
 
 def update(args, settings: Settings) -> int:
     files = collect(args.path)
     body = {"title": args.title or guess_title(files, None), "files": encode(files)}
+    if settings.reply_to:
+        body["reply_to"] = settings.reply_to
     with client(settings) as http:
         r = http.put(f"/api/reviews/{args.id}/files", json=body)
         if r.status_code == 404:
@@ -298,7 +304,13 @@ def serve(args, settings: Settings) -> int:
     from .store import Store
 
     settings.state_dir.mkdir(parents=True, exist_ok=True)
-    run_server(Store(settings.state_dir), settings.bind, settings.port)
+    run_server(
+        Store(settings.state_dir),
+        settings.bind,
+        settings.port,
+        settings.notify_url,
+        settings.notify_token,
+    )
     return 0
 
 

@@ -78,11 +78,54 @@ function patchReview(state, patch) {
   state.answers = Object.fromEntries(answers);
   if (Array.isArray(patch.comments)) state.comments = patch.comments;
   if (typeof patch.general === "string") state.general = patch.general;
+  let finished = false;
   if (state.status !== "closed" && ["open", "done"].includes(patch.status)) {
+    if (state.status !== patch.status) state.notified_at = null;
+    finished = state.status === "open" && patch.status === "done";
     state.status = patch.status;
     state.done_at = patch.status === "done" ? time() : null;
   }
   bump(state);
+  return finished;
+}
+
+// Opaque to Cortex: stored, returned and sent back in the notice, never parsed.
+function replyTo(value) {
+  if (value != null && (typeof value !== "string" || value.length > 600)) throw new SyntaxError("invalid reply_to");
+  return value || null;
+}
+
+// Tell the configured hook that a review is finished; delivery (2xx) is recorded on the review.
+async function notify(env, id) {
+  const row = await getReview(env, id);
+  const { status, done_at, reply_to, notified_at } = row ? JSON.parse(row.state) : {};
+  if (!env.NOTIFY_URL || status !== "done" || !reply_to || notified_at) return;
+  const response = await fetch(env.NOTIFY_URL, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + env.NOTIFY_TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify({ key: id, to: reply_to }),
+  });
+  if (!response.ok) return;
+  await changeReview(env, id, state => {
+    if (state.done_at === done_at) state.notified_at = time();
+  });
+}
+
+const dueNotices = "SELECT id FROM reviews WHERE json_extract(state,'$.status')='done'"
+  + " AND json_extract(state,'$.reply_to') IS NOT NULL AND json_extract(state,'$.notified_at') IS NULL"
+  + " AND json_extract(state,'$.done_at') BETWEEN ? AND ?";
+
+async function retryNotices(env) {
+  if (!env.NOTIFY_URL) return;
+  if (env.PRODUCTION === "1") {
+    const gate = await writeEpoch(env.REVIEWS);
+    if (!gate) return;
+    env = { ...env, writeEpoch: gate.epoch };
+  }
+  // Up to 24 hours; the first minute belongs to the send the save itself started.
+  const ago = ms => new Date(Date.now() - ms).toISOString();
+  const { results } = await env.REVIEWS.prepare(dueNotices).bind(ago(86400000), ago(60000)).all();
+  await Promise.allSettled(results.map(({ id }) => notify(env, id)));
 }
 
 export function decodeFiles(files) {
@@ -106,8 +149,9 @@ async function stageFiles(env, prefix, files) {
 }
 
 async function createReview(request, env, url) {
-  const { files, title, task } = await request.json();
+  const { files, title, task, reply_to } = await request.json();
   const decoded = decodeFiles(files);
+  const label = replyTo(reply_to);
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
   const prefix = id + "/1/";
   await stageFiles(env, prefix, decoded);
@@ -115,6 +159,7 @@ async function createReview(request, env, url) {
   const state = {
     id, title: String(title || "Review"), task: task ?? null, status: "open", version: 1, revision: 1, created,
     updated: created, done_at: null, closed_at: null, answers: {}, comments: [], general: "", waiters: [],
+    reply_to: label, notified_at: null,
   };
   const guarded = env.PRODUCTION === "1";
   const createdRow = await env.REVIEWS.prepare(
@@ -130,8 +175,9 @@ async function createReview(request, env, url) {
 }
 
 async function replaceFiles(request, env, url, id) {
-  const { files, title } = await request.json();
+  const { files, title, reply_to } = await request.json();
   const decoded = decodeFiles(files);
+  const label = replyTo(reply_to);
   if (!await getReview(env, id)) return error("no such review", 404);
   const prefix = id + "/" + crypto.randomUUID() + "/";
   await stageFiles(env, prefix, decoded);
@@ -139,6 +185,7 @@ async function replaceFiles(request, env, url, id) {
     const reopened = state.status !== "open";
     state.revision = (state.revision ?? 1) + 1;
     if (title) state.title = String(title);
+    if (label) state.reply_to = label;
     reopen(state);
     return { prefix, reopened };
   });
@@ -150,7 +197,7 @@ async function replaceFiles(request, env, url, id) {
 }
 
 function reopen(state) {
-  Object.assign(state, { status: "open", done_at: null, closed_at: null });
+  Object.assign(state, { status: "open", done_at: null, closed_at: null, notified_at: null });
   bump(state);
 }
 
@@ -270,7 +317,7 @@ async function collectReviews(env, staleDays) {
   return json(report);
 }
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const method = request.method;
   const path = url.pathname;
@@ -280,7 +327,12 @@ async function route(request, env) {
       const cursor = url.searchParams.getAll("after").find(Boolean) ?? "0";
       const after = Number(cursor);
       if (!/^[0-9]{1,16}$/.test(cursor) || !Number.isSafeInteger(after)) return error("invalid review number", 400);
-      return json({ reviews: await summaries(env, after) });
+      const reviews = await summaries(env, after);
+      const since = url.searchParams.get("done_after");
+      if (since === null) return json({ reviews });
+      if (Number.isNaN(Date.parse(since))) return error("invalid done_after time", 400);
+      return json({ reviews: reviews.filter(review =>
+        review.status === "done" && Date.parse(review.done_at) > Date.parse(since)) });
     }
     if (method === "POST") return createReview(request, env, url);
   }
@@ -307,7 +359,9 @@ async function route(request, env) {
   if (!action && method === "GET") return waitForReview(env, id, url.searchParams, request.signal);
   if (action === "state" && method === "PUT") {
     const patch = await request.json();
-    return changeResponse(await changeReview(env, id, state => patchReview(state, patch)));
+    const change = await changeReview(env, id, state => patchReview(state, patch));
+    if (change?.value) ctx.waitUntil(notify(env, id));
+    return changeResponse(change);
   }
   if (action === "files" && method === "PUT") return replaceFiles(request, env, url, id);
   if (action === "waiters" && method === "POST") {
@@ -358,11 +412,14 @@ export default {
           if (!["fenced", "live"].includes(control?.mode)) return error("production is staging", 503);
         }
       }
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (cause) {
       if (cause instanceof SyntaxError || cause instanceof DOMException && cause.name === "InvalidCharacterError")
         return error("invalid request", 400);
       throw cause;
     }
+  },
+  async scheduled(controller, env, ctx) {
+    await retryNotices(env);
   },
 };

@@ -58,6 +58,7 @@ done) in place of Done.
  "answers":{"<item>":{"choice":"…","text":"…","defaulted":false}},
  "comments":[{"item":"<item or null>","selector":"…","snippet":"…","text":"…","at":"…"}],
  "general":"…","version":7,"created":"…","updated":"…","done_at":null,"closed_at":null,
+ "reply_to":null,"notified_at":null,
  "waiters":[{"pid":123,"host":"…","seen":"…"}]}
 ```
 
@@ -95,7 +96,36 @@ left unanswered, and says whether an agent is listening: any waiter (a
 `publish`), keeps answers, notes and the link, reopens a done or closed
 review and bumps `revision`; an open tab sees the new revision on its next
 poll or save and reloads. A review it reopened gets the publish hook again
-(its earlier waker has fired); one that was still open does not.
+(its earlier waker has fired); one that was still open does not. The stored
+reply-to label stays unless the update sends a new one.
+
+## Finished-review notice
+
+`publish` and `update` send `reply_to` when `CORTEX_REPLY_TO` is set: a
+string of at most 600 characters that Cortex stores and returns as `reply_to`
+in the state JSON, never parses and never renders in a page, Feed or List.
+When a review with a label becomes `done` (Done or Got it) and a notify URL
+is configured, the service sends one request to that URL:
+
+```
+POST <notify url>
+Authorization: Bearer <notify token>
+{"key": "<review id>", "to": "<reply_to>"}
+```
+
+A 2xx answer records delivery as `notified_at`. The save that finishes the
+review never waits for the notice: the Worker sends it with `ctx.waitUntil`,
+the Python server from a background thread. Anything else is retried every
+minute for 24 hours after `done_at` (the Worker's cron trigger, which leaves
+the first minute to the save's own send; the same thread in the Python
+server), so the receiver must treat `key` as idempotent. Reopening clears
+`notified_at`; finishing again notifies again. `GET
+/api/reviews?done_after=<ISO time>` lists the reviews finished since a time
+for catch-up. Configuration: `CORTEX_NOTIFY_URL` and `CORTEX_NOTIFY_TOKEN`
+for the Python server, the secrets `NOTIFY_URL` and `NOTIFY_TOKEN` for the
+Worker, whose due-notice lookup is indexed by `pilot/notify.sql`. The publish
+hook is optional: with a label and no hook, `publish` prints `the page's
+agent is told when it is finished` on stderr.
 
 ## Lifecycle and cleanup (built into the CLI)
 
@@ -117,11 +147,12 @@ is already done or closed.
 GET  /, /feed                  open review feed
 GET  /list                     all reviews, open oldest first, finished last
 GET  /r/<id>/[file]            the page (+ injected client) and its files
-POST /api/reviews              {title, task, files:{name: base64}} -> {id, url, number}
+POST /api/reviews              {title, task, reply_to?, files:{name: base64}} -> {id, url, number}
 GET  /api/reviews[?after=N]     summaries, optionally limited to review numbers above N
+GET  /api/reviews?done_after=T  summaries of done reviews finished after the ISO time T
 GET  /api/reviews/<id>?wait=30&version=N   state; long-polls until version changes
 PUT  /api/reviews/<id>/state   merge {answers, comments, general, status: open|done}
-PUT  /api/reviews/<id>/files   {title?, files:{name: base64}} -> {id, url, reopened}
+PUT  /api/reviews/<id>/files   {title?, reply_to?, files:{name: base64}} -> {id, url, reopened}
 POST /api/reviews/<id>/close   close the review
 POST /api/reviews/<id>/reopen  reopen, keeping files, answers and number
 POST /api/reviews/<id>/waiters {pid, host} heartbeat

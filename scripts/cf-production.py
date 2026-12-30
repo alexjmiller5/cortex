@@ -323,7 +323,7 @@ def main():
         name = TARGETS[args.target]
         if args.action == "prepare":
             d1_id = provision(
-                api, account, True, name, schema_files=("schema.sql", "migration.sql")
+                api, account, True, name, schema_files=("schema.sql", "migration.sql", "notify.sql")
             )
         else:
             databases = result(api.get(f"{account}/d1/database", params={"name": name}))

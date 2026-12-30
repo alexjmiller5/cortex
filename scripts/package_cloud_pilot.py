@@ -35,6 +35,8 @@ def hosted_config(database_id, access, enabled, name):
         "vars": access,
         "d1_databases": [{"binding": "REVIEWS", "database_name": name, "database_id": database_id}],
         "r2_buckets": [{"binding": "FILES", "bucket_name": name}],
+        # every minute: retry finished-review notices the hook has not accepted
+        "triggers": {"crons": ["* * * * *"]},
     }
 
 

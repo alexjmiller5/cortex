@@ -5,11 +5,11 @@ Routes
   GET  /r/<id>/                       the published page (+ injected client)
   GET  /r/<id>/<file>                 published static files
   GET  /_cortex/<asset>              the client script and stylesheet
-  GET  /api/reviews                   list
-  POST /api/reviews                   create {title, task, files: {name: base64}}
+  GET  /api/reviews[?after=N&done_after=T]   list; done_after keeps reviews done since T
+  POST /api/reviews                   create {title, task, reply_to?, files: {name: base64}}
   GET  /api/reviews/<id>[?wait=s&version=n]   state, long-polling on version
   PUT  /api/reviews/<id>/state        merge {answers, comments, general, status}
-  PUT  /api/reviews/<id>/files        replace the page {title?, files}; keeps answers, reopens
+  PUT  /api/reviews/<id>/files        replace the page {title?, reply_to?, files}; keeps answers, reopens
   POST /api/reviews/<id>/close        close the review
   POST /api/reviews/<id>/reopen       reopen, preserving answers and files
   POST /api/reviews/<id>/waiters      {pid, host} heartbeat from `cortex wait`
@@ -23,12 +23,14 @@ import json
 import mimetypes
 import re
 import sys
+import threading
 from html.parser import HTMLParser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import structlog
 
 from .store import NotFound, Store, parse
@@ -139,7 +141,37 @@ def index_page(reviews: list[dict]) -> bytes:
     ).encode()
 
 
-def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
+def send_notices(store: Store, url: str, token: str) -> None:
+    """Tell the hook about each finished review still owed a notice; 2xx records delivery."""
+    for rid, reply_to, done_at in store.due_notices():
+        try:
+            delivered = httpx.post(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+                json={"key": rid, "to": reply_to},
+                timeout=10,
+            ).is_success
+        except httpx.HTTPError:
+            delivered = False
+        if delivered:
+            store.notified(rid, done_at)
+        log.info("notice", review=rid, delivered=delivered)
+
+
+def make_server(
+    store: Store, host: str, port: int, notify_url: str | None = None, notify_token: str = ""
+) -> ThreadingHTTPServer:
+    finished = threading.Event()
+
+    def notifier():  # on each Done, and every minute for notices that failed
+        while True:
+            finished.wait(60)
+            finished.clear()
+            send_notices(store, notify_url, notify_token)
+
+    if notify_url:
+        threading.Thread(target=notifier, daemon=True).start()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -191,7 +223,13 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
                 after = parse_qs(url.query).get("after", ["0"])[0]
                 if not re.fullmatch(r"[0-9]{1,16}", after) or int(after) >= 2**53:
                     return self.error(400, "invalid review number")
-                return self.send_json(200, {"reviews": store.list(after=int(after))})
+                done_after = parse_qs(url.query).get("done_after", [None])[0]
+                try:
+                    since = parse(done_after).astimezone() if done_after else None
+                except ValueError:
+                    return self.error(400, "invalid done_after time")
+                reviews = store.list(after=int(after), done_after=since)
+                return self.send_json(200, {"reviews": reviews})
             if parts[1:3] == ["api", "reviews"] and len(parts) == 4:
                 return self.state(parts[3], parse_qs(url.query))
             self.error(404, "not found")
@@ -294,10 +332,11 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
                     state = store.update(parts[3], data)
                     if data.get("status") == "done":
                         log.info("done", review=parts[3], answers=len(state["answers"]))
+                        finished.set()
                     return self.send_json(200, state)
                 if parts[1:3] == ["api", "reviews"] and len(parts) == 5 and parts[4] == "files":
                     rid, files = parts[3], decode_files(data)
-                    reopened = store.replace(rid, files, data.get("title"))
+                    reopened = store.replace(rid, files, data.get("title"), data.get("reply_to"))
                     log.info("updated", review=rid, files=len(files), reopened=reopened)
                     url = f"{self.base_url()}/r/{rid}/"
                     return self.send_json(200, {"id": rid, "url": url, "reopened": reopened})
@@ -309,7 +348,9 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
 
         def create(self, data: dict) -> None:
             files = decode_files(data)
-            rid = store.create(str(data.get("title") or "Review"), data.get("task"), files)
+            rid = store.create(
+                str(data.get("title") or "Review"), data.get("task"), files, data.get("reply_to")
+            )
             url = f"{self.base_url()}/r/{rid}/"
             log.info("published", review=rid, title=data.get("title"), files=len(files))
             self.send_json(201, {"id": rid, "url": url, "number": store.get(rid)["number"]})
@@ -324,8 +365,10 @@ def make_server(store: Store, host: str, port: int) -> ThreadingHTTPServer:
     return Server((host, port), Handler)
 
 
-def serve(store: Store, host: str, port: int) -> None:
-    server = make_server(store, host, port)
+def serve(
+    store: Store, host: str, port: int, notify_url: str | None = None, notify_token: str = ""
+) -> None:
+    server = make_server(store, host, port, notify_url, notify_token)
     log.info("serving", bind=f"{host}:{server.server_address[1]}", state=str(store.root))
     try:
         server.serve_forever()

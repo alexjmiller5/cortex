@@ -28,10 +28,16 @@ class Settings(BaseSettings):
     # a shell command `publish` runs after publishing, with CORTEX_REVIEW_ID and
     # CORTEX_REVIEW_URL set (e.g. something that wakes the agent on Done)
     publish_hook: str | None = None
+    # an opaque label `publish` stores with the review; the server sends it back in the
+    # notice when the review is finished
+    reply_to: str | None = None
     # server side
     bind: str = "127.0.0.1"
     port: int = Field(default=7071, ge=1, le=65535)
     state_dir: Path = Field(default_factory=default_state_dir)
+    # where the server POSTs {"key": id, "to": reply_to} when a review is finished
+    notify_url: str | None = None
+    notify_token: str = Field(default="", repr=False)
     # lifecycle (also the CLI defaults)
     stale_days: int = 7
     purge_days: int = 30

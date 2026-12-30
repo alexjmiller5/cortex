@@ -63,6 +63,45 @@ Configuration is `CORTEX_*` environment variables: `CORTEX_URL` (client),
 `CORTEX_STALE_DAYS` (7). Closed reviews are retained. The CLI still sends
 `CORTEX_PURGE_DAYS` for compatibility with older servers.
 
+### Telling the agent a page is finished
+
+Set `CORTEX_REPLY_TO` in the publishing agent's environment to a label that
+means something to your own tooling (at most 600 characters). Cortex stores
+it with the review, returns it as `reply_to` in `cortex show`, and never
+reads or displays it. Point the service at a hook you run:
+
+```sh
+export CORTEX_NOTIFY_URL='https://hooks.example.test/hooks/any'   # the Python server
+export CORTEX_NOTIFY_TOKEN="$token"
+```
+
+The Worker reads the same two values from its secrets `NOTIFY_URL` and
+`NOTIFY_TOKEN`. When the reviewer presses Done or Got it on a review that
+has a label, the service sends:
+
+```
+POST <notify url>
+Authorization: Bearer <notify token>
+Content-Type: application/json
+
+{"key": "<review id>", "to": "<reply_to>"}
+```
+
+Answer 2xx to accept it. Any other answer, or none, is retried every minute
+for 24 hours, so handle a repeated `key` once. A failed notice never fails or
+delays the reviewer's save. A review that is reopened and finished again
+sends a new notice. To catch up after downtime, list what finished since a
+time with the CLI's credentials:
+
+```sh
+curl "$CORTEX_URL/api/reviews?done_after=2026-01-01T00:00:00Z"
+```
+
+Each entry carries `id`, `status`, `done_at` and `reply_to`. The publish hook
+(`CORTEX_PUBLISH_HOOK`) is optional: when a label is set and no hook is
+configured, `cortex publish` prints `the page's agent is told when it is
+finished` on stderr.
+
 For protected origins, set `programs.cortex.proxyHeadersCommand` to an argv
 list, for example `[ "/path/to/credential-helper" "headers" ]`. The module
 exports the same JSON argv in its session variables and `.zshenv`. Outside
@@ -199,6 +238,10 @@ state intact. Preview URLs stay disabled.
 1. With the provisioning credential in `CLOUDFLARE_API_TOKEN`, run
    `just cloud rehearsal prepare` and `just cloud production prepare`.
    Each Worker starts with a rejecting placeholder and a disabled public URL.
+   Prepare applies `pilot/schema.sql`, `migration.sql` and `notify.sql`; all
+   three are safe to apply again. The deployed Worker runs a cron trigger
+   every minute for finished-review notices; set its `NOTIFY_URL` and
+   `NOTIFY_TOKEN` secrets to enable them.
 2. Run project bootstrap for the scoped CI deployment token and the operator
    and rehearsal Access credentials. With the verified reviewer in
    `CORTEX_REVIEWER`, run `just cloud production stage-access` to attach
