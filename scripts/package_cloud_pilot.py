@@ -30,6 +30,8 @@ def hosted_config(database_id, access, enabled, name):
         "name": name,
         "main": "worker.js",
         "compatibility_date": "2026-10-13",
+        # the notify hook may be another Worker on this account's workers.dev; without this the fetch is refused
+        "compatibility_flags": ["global_fetch_strictly_public"],
         "workers_dev": enabled,
         "preview_urls": False,
         "vars": access,
