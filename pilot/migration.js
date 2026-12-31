@@ -6,6 +6,7 @@ const hash = new RegExp("^" + hashPattern + "$");
 const target = new RegExp("^/(?:" + "(" + hashPattern + ")/)?(" + idPattern + ")(?:/file/(.+))?$");
 const limit = 128;
 const maxBody = 1024 * 1024;
+const maxFile = 16 * maxBody; // published attachments are larger than a manifest
 const reply = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const rejected = (status = 409) => reply({ error: "Migration request refused" }, status);
 const validNumber = (number, minimum = 0) => Number.isSafeInteger(number) && number >= minimum;
@@ -22,7 +23,7 @@ export const writeGate = "EXISTS (SELECT 1 FROM migration WHERE singleton=1 AND 
 export const writeEpoch = db => db.prepare("SELECT epoch FROM migration WHERE singleton=1 AND mode='live'").first();
 export const writesAllowed = async env => Boolean(await writeEpoch(env.REVIEWS));
 
-async function body(request) {
+async function body(request, most = maxBody) {
   const reader = request.body?.getReader();
   if (!reader) throw new SyntaxError("missing body");
   const chunks = [];
@@ -31,7 +32,7 @@ async function body(request) {
     const { value, done } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > maxBody) {
+    if (total > most) {
       await reader.cancel();
       throw new SyntaxError("body too large");
     }
@@ -67,7 +68,7 @@ async function begin(db, bucket, control, request) {
 async function putFile(request, db, bucket, prefix, id, name) {
   const checksum = request.headers.get("X-Content-SHA256");
   if (!hash.test(checksum) || !validName(name)) return rejected(400);
-  const bytes = await body(request);
+  const bytes = await body(request, maxFile);
   const actual = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     byte => byte.toString(16).padStart(2, "0")).join("");
   if (actual !== checksum) return rejected(400);

@@ -81,6 +81,15 @@ test("an ambiguous commit resumes, conflicting numbers fail, and readback restor
   const file = "/" + hash + "/" + rid + "/file/index.html";
   expect((await call("PUT", file, bytes, { "X-Content-SHA256": checksum })).status).toBe(200);
   expect((await call("PUT", file, bytes, { "X-Content-SHA256": checksum })).status).toBe(200);
+  // An attachment may be larger than a manifest, up to the file limit.
+  const put = async size => {
+    const big = new Uint8Array(size);
+    const sum = Buffer.from(await crypto.subtle.digest("SHA-256", big)).toString("hex");
+    return (await call("PUT", "/" + hash + "/" + rid + "/file/big" + size, big, { "X-Content-SHA256": sum })).status;
+  };
+  expect(await put(2 * 1024 * 1024)).toBe(200);
+  expect(await put(16 * 1024 * 1024 + 1)).toBe(400);
+  for (const key of [...files.keys()]) if (key.includes("/big") || key.includes("big2")) files.delete(key);
   env.REVIEWS.loseAck();
   expect((await call("PUT", "/" + hash + "/" + rid, row)).status).toBe(503);
   expect((await call("PUT", "/" + hash + "/" + rid, row)).status).toBe(200);
