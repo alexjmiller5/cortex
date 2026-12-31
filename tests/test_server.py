@@ -1765,7 +1765,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  select(b);await pause(100);const second=title(),other=sidebar.querySelector('.vd-general');other.value='Second independent sidebar note';other.dispatchEvent(new Event('input'));
  const wide=d.querySelector('.vd-index').getBoundingClientRect().width;sidebar.querySelector('.vd-width-toggle').click();await pause(100);const centered=d.querySelector('.vd-index').getBoundingClientRect().width;sidebar.querySelector('.vd-width-toggle').click();
  select(a);await pause(100);const retained=sidebar.querySelector('.vd-general')===box&&box.value==='First retained sidebar note';
- const fold=a.closest('article').querySelector('.vd-post-toggle');sidebar.querySelector('.vd-general').focus();fold.focus();await pause(100);const beforeFold={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const folded=a.hidden&&title()===first&&Math.abs(w.scrollY-beforeFold.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-beforeFold.top)<1;const collapsedPosition={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const expandedInPlace=!a.hidden&&Math.abs(w.scrollY-collapsedPosition.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-collapsedPosition.top)<1;select(a);await pause(100);
+ const fold=a.closest('article').querySelector('.vd-post-toggle');sidebar.querySelector('.vd-general').focus();fold.focus();await pause(100);const beforeFold={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const folded=a.hidden&&title()===second&&Math.abs(w.scrollY-beforeFold.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-beforeFold.top)<1;const collapsedPosition={scroll:w.scrollY,top:fold.getBoundingClientRect().top};fold.click();await pause(100);const expandedInPlace=!a.hidden&&Math.abs(w.scrollY-collapsedPosition.scroll)<1&&Math.abs(fold.getBoundingClientRect().top-collapsedPosition.top)<1;select(a);await pause(100);
  const scrollTarget=b.closest('article');box.blur();scrollTarget.scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(150);const follows=title()===second,followScroll=w.scrollY,followTitle=title(),followBounds=b.closest('article').getBoundingClientRect().top;
  select(a);await pause(100);const full=d.querySelector('.vd-index').getBoundingClientRect(),rail=sidebar.getBoundingClientRect();const oldControls=a.cortexControls;a.contentWindow.location.reload();for(let i=0;i<60&&a.cortexControls===oldControls;i++)await pause(30);const reloadedControls=sidebar.querySelectorAll('.vd-bar').length;const mobilePlacement=sidebar.parentNode===a.closest('article');let mobileStable=true;if(w.innerWidth<1024){sidebar.querySelector('.vd-pane-head').scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(100);mobileStable=title()===first;select(a);}
  const real=a.contentWindow.fetch.bind(a.contentWindow);let releaseDone;a.contentWindow.fetch=(u,o)=>o?.method==='PUT'&&JSON.parse(o.body).status==='done'?new Promise(resolve=>releaseDone=()=>resolve(real(u,o))):real(u,o);
@@ -1876,7 +1876,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  expand.focus();expand.click();await pause(100);expand.click();const expanded=frames.every(f=>!f.hidden)&&folds.every(b=>b.getAttribute('aria-expanded')==='true'&&b.textContent==='Collapse'),expandFocus=d.activeElement===expand;
  const retained=frames.every((f,i)=>boxes[i]===f.contentDocument.querySelector('.vd-slot textarea')&&notes[i]===f.cortexControls.querySelector('.vd-general')&&bars[i]===f.cortexControls&&boxes[i].value==='Answer '+i&&notes[i].value==='Note '+i);
  release();await pause(200);last.contentWindow.fetch=real;
- const pick=d.querySelector('[aria-label="Jump to review"]');pick.value=last.closest('article').dataset.review;pick.dispatchEvent(new Event('change'));await pause(100);folds[2].focus();const finalBefore={scroll:w.scrollY,top:folds[2].getBoundingClientRect().top};folds[2].click();await pause(100);const finalCollapsed=w.scrollY===finalBefore.scroll&&Math.abs(folds[2].getBoundingClientRect().top-finalBefore.top)<1;folds[2].click();await pause(100);const finalExpanded=w.scrollY===finalBefore.scroll&&Math.abs(folds[2].getBoundingClientRect().top-finalBefore.top)<1;
+ const pick=d.querySelector('[aria-label="Jump to review"]');pick.value=last.closest('article').dataset.review;pick.dispatchEvent(new Event('change'));await pause(100);folds[2].focus();const finalBefore={top:folds[2].getBoundingClientRect().top};folds[2].click();await pause(100);const finalCollapsed=Math.abs(folds[2].getBoundingClientRect().top-finalBefore.top)<1;folds[2].click();await pause(100);const finalExpanded=Math.abs(folds[2].getBoundingClientRect().top-finalBefore.top)<1;
  document.body.dataset.result=JSON.stringify({controls:true,initiallyCollapsed,hiddenInList,top:feed.firstElementChild===toolbar&&toolbar.getBoundingClientRect().bottom<=feed.querySelector('.vd-feed-post').getBoundingClientRect().top,labels:[collapse.textContent,expand.textContent],collapsed,collapseStable,idempotentCollapse,individual,expanded,expandFocus,retained,finalCollapsed,finalExpanded,overflow:d.documentElement.scrollWidth>w.innerWidth,posts:feed.querySelectorAll('.vd-feed-post').length});
 })().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
 </script></body></html>"""
@@ -2130,6 +2130,50 @@ target.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbl
     assert result["saved"]["status"] == "done"
     assert result["saved"]["general"] == "Feed note"
     assert result["saved"]["answers"]["q"]["text"] == "Feed answer"
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome or Chromium")
+@pytest.mark.parametrize("width", [1366, 375])
+def test_folding_a_post_removes_its_pane_without_a_scroll(server, tmp_path, width):
+    base, _ = server
+    page = b'<html><body><main style="min-height:1100px">Synthetic content</main></body></html>'
+    for i in range(2):
+        publish(base, title=f"Synthetic pane {i}", files={"index.html": page})
+    driver = publish(
+        base,
+        files={
+            "index.html": rb"""<html><body><iframe src="BASE/feed" style="width:WIDTHpx;height:800px"></iframe><script>
+const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\d+/,'wait=0'),o);
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const f=document.querySelector('iframe');while(f.contentDocument?.querySelectorAll('.vd-feed-frame').length!==2||[...f.contentDocument.querySelectorAll('.vd-feed-frame')].some(f=>!f.cortexControls))await pause(30);
+const d=f.contentDocument,w=f.contentWindow,[first,last]=d.querySelectorAll('.vd-feed-post');
+const toggle=p=>p.querySelector('.vd-post-toggle'),bar=()=>d.querySelector('.vd-feed-sidebar .vd-bar');
+const shown=()=>!!bar()&&bar().getBoundingClientRect().height>0;
+// Virtual time skips the frame resize observer, so set the reading height here.
+d.querySelectorAll('.vd-feed-frame').forEach(f=>{f.style.height='1100px'});
+const fold=async(post)=>{post.scrollIntoView({block:'start'});w.dispatchEvent(new Event('scroll'));await pause(100);
+ // Safari leaves focus in the notes box when a button is tapped.
+ const notes=bar().querySelector('.vd-general');notes.focus({preventScroll:true});
+ const own=notes===post.querySelector('iframe').cortexControls.querySelector('.vd-general'),top=toggle(post).getBoundingClientRect().top;
+ toggle(post).click();const pane=shown(),inPost=!!bar()&&post.contains(bar());
+ return {own,pane,inPost,stable:Math.abs(toggle(post).getBoundingClientRect().top-top)<1};};
+toggle(last).click();await pause(150);const only=await fold(last);await pause(100);only.later=shown();
+toggle(first).click();toggle(last).click();await pause(150);const other=await fold(last);
+document.body.dataset.result=JSON.stringify({only,other});})().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
+</script>""".replace(b"BASE", base.encode()).replace(b"WIDTH", str(width).encode())
+        },
+    )
+    httpx.post(f"{base}/api/reviews/{driver['id']}/close")
+    result = browser_result(driver["url"], tmp_path, 5000)
+    assert result.get("only") == {
+        "own": True,
+        "pane": False,
+        "inPost": False,
+        "stable": True,
+        "later": False,
+    }, result
+    # The review still open above takes over the pane.
+    assert result["other"] == {"own": True, "pane": True, "inPost": False, "stable": True}, result
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome or Chromium")

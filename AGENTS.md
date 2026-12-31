@@ -276,7 +276,8 @@ open post. Collapse all and Expand all at the top of Feed affect its current
 posts through the same individual toggles, without reloading frames or saving
 review state; both controls are disabled for an empty feed. Each post collapses
 in place without navigation or removing its frame
-or draft. Collapsing reserves only the space required to prevent bottom-of-page scroll
+or draft. Folding the active post hands the pane to the review in view at once, or hides it
+when none is open. Collapsing reserves only the space required to prevent bottom-of-page scroll
 clamping; wheel, touch scrolling, or reading navigation keys clear that temporary
 space. Folding earlier posts does not add a trailing viewport of blank space.
 Frame sizing ignores zero-height measurements while hidden, retaining the prior

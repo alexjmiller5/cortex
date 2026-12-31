@@ -111,8 +111,6 @@
     const visiblePost = () => {
       if (feed.hidden || (sidebar.contains(document.activeElement) && document.activeElement.matches("textarea"))) return;
       const posts = [...feed.querySelectorAll(".vd-feed-post")].filter((p) => !p.querySelector("iframe").hidden);
-      // Dropping the last folded post's controls would undo its held scroll position.
-      if (!posts.length && parseFloat(feed.style.paddingBottom) > 0) return;
       const line = Math.min(160, innerHeight / 3);
       activate(posts.find((p) => p.getBoundingClientRect().bottom > line) || posts.at(-1));
     };
@@ -150,11 +148,15 @@
       const title = el("a", { href: link.getAttribute("href"), target: "_blank", rel: "noopener" }, link.textContent);
       const fold = el("button", { type: "button", class: "vd-post-toggle", "aria-label": `Expand ${link.textContent}`, "aria-expanded": "false", "aria-controls": `vd-post-${row.dataset.review}`,
         onclick: () => {
-          const scroll = scrollY;
+          const top = fold.getBoundingClientRect().top;
           if (!frame.hidden) {
-            feed.style.paddingBottom = `${parseFloat(feed.style.paddingBottom || 0) + frame.getBoundingClientRect().height}px`;
+            feed.style.paddingBottom = `${parseFloat(feed.style.paddingBottom || 0) + post.getBoundingClientRect().height}px`;
           }
           frame.hidden = !frame.hidden;
+          // The pane belongs to the folded post, even with its notes still focused (Safari).
+          if (frame.hidden && activePost === post) { activate(null); visiblePost(); }
+          // An open review above may have taken the pane and moved this header.
+          const scroll = Math.max(0, scrollY + fold.getBoundingClientRect().top - top);
           const padding = parseFloat(feed.style.paddingBottom || 0);
           const naturalHeight = document.documentElement.scrollHeight - padding;
           feed.style.paddingBottom = `${Math.max(0, scroll + innerHeight - naturalHeight)}px`;
