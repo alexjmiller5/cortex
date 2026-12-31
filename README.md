@@ -68,7 +68,9 @@ Configuration is `CORTEX_*` environment variables: `CORTEX_URL` (client),
 Set `CORTEX_REPLY_TO` in the publishing agent's environment to a label that
 means something to your own tooling (at most 600 characters). Cortex stores
 it with the review, returns it as `reply_to` in `cortex show`, and never
-reads or displays it. Point the service at a hook you run:
+reads or displays it. Without that variable, `CORTEX_REPLY_TO_COMMAND` (a JSON
+argument list; the home-manager option `replyToCommand`) is run at publish and
+its first output line is the label. Point the service at a hook you run:
 
 ```sh
 export CORTEX_NOTIFY_URL='https://hooks.example.test/hooks/any'   # the Python server

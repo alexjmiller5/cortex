@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # an opaque label `publish` stores with the review; the server sends it back in the
     # notice when the review is finished
     reply_to: str | None = None
+    # JSON argv whose first output line is the label when reply_to is not set; a failure means none
+    reply_to_command: str | None = None
     # server side
     bind: str = "127.0.0.1"
     port: int = Field(default=7071, ge=1, le=65535)
@@ -41,6 +43,25 @@ class Settings(BaseSettings):
     # lifecycle (also the CLI defaults)
     stale_days: int = 7
     purge_days: int = 30
+
+    def reply_label(self) -> str | None:
+        if self.reply_to or not self.reply_to_command:
+            return self.reply_to
+        try:
+            argv = json.loads(self.reply_to_command)
+            if not (isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)):
+                return None
+            lines = subprocess.run(
+                argv,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            ).stdout.splitlines()
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return None
+        return (lines[0].strip() if lines else "") or None
 
     def request_headers(self) -> dict[str, str]:
         if "proxy_headers" in self.model_fields_set or self.proxy_headers_command is None:

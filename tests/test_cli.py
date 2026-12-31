@@ -463,3 +463,14 @@ def test_list_json_reports_many_reviews_in_one_call(base, review_dir, capsys):
     assert [r["id"] for r in json.loads(out)] == [ids[2]]
     code, out, _ = run(capsys, "list", "--after", str(number - 1))
     assert out.count("\n") == 1 and ids[2] in out
+
+
+def test_the_reply_label_comes_from_the_environment_or_a_command():
+    from cortex.config import Settings
+
+    said = json.dumps(["/bin/sh", "-c", "echo 'claude abc /work'; echo more"])
+    assert Settings(reply_to_command=said).reply_label() == "claude abc /work"
+    assert Settings(reply_to="mine", reply_to_command=said).reply_label() == "mine"
+    for broken in ('["/nonexistent-command"]', "not json", '["/bin/sh", "-c", "exit 3"]', "[]"):
+        assert Settings(reply_to_command=broken).reply_label() is None
+    assert Settings().reply_label() is None

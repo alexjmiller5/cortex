@@ -117,12 +117,13 @@ def warn_stale(http: httpx.Client, settings: Settings) -> None:
 
 
 def publish(args, settings: Settings) -> int:
+    reply_to = settings.reply_label()
     files = collect(args.path)
     title = args.title or guess_title(files, "Review" if args.path == "-" else Path(args.path).stem)
     with client(settings) as http:
         body = {"title": title, "task": args.task, "files": encode(files)}
-        if settings.reply_to:
-            body["reply_to"] = settings.reply_to
+        if reply_to:
+            body["reply_to"] = reply_to
         r = http.post("/api/reviews", json=body)
         r.raise_for_status()
         review = r.json()
@@ -133,16 +134,17 @@ def publish(args, settings: Settings) -> int:
         warn_stale(http, settings)
     if settings.publish_hook:
         run_publish_hook(settings.publish_hook, review)
-    elif settings.reply_to:
+    elif reply_to:
         print("the page's agent is told when it is finished", file=sys.stderr)
     return 0
 
 
 def update(args, settings: Settings) -> int:
+    reply_to = settings.reply_label()
     files = collect(args.path)
     body = {"title": args.title or guess_title(files, None), "files": encode(files)}
-    if settings.reply_to:
-        body["reply_to"] = settings.reply_to
+    if reply_to:
+        body["reply_to"] = reply_to
     with client(settings) as http:
         r = http.put(f"/api/reviews/{args.id}/files", json=body)
         if r.status_code == 404:
