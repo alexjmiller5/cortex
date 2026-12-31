@@ -175,6 +175,8 @@ html:has(.vd-index) { overflow-y: scroll; }
 @media (max-width: 63.999rem) {
   html:has(.vd-bar) { scroll-padding-bottom: 13rem; }
   html:has(.vd-bar.vd-collapsed) { scroll-padding-bottom: 5rem; }
+  /* The pane sits inside that padding, so typing in it would scroll to reveal the caret. */
+  html:has(.vd-bar :focus) { scroll-padding-bottom: 0; }
   .vd-feed-sidebar { display: contents; }
   .vd-feed-sidebar .vd-feed-jump { width: 100%; margin: 1.5rem 0 0; }
   .vd-review > .vd-bar, .vd-feed-sidebar .vd-bar { position: sticky; bottom: 0; width: 100%; margin: 1.5rem 0 0;

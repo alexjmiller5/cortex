@@ -1156,7 +1156,8 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  while(!f.contentDocument?.querySelector(feed?'[data-feed-fold=expand]':'.vd-bar .vd-row'))await pause(30);
  const d=f.contentDocument,w=f.contentWindow;
  if(feed){d.querySelector('[data-feed-fold=expand]').click();while(!d.querySelector('.vd-feed-sidebar .vd-bar .vd-row'))await pause(30);}
- while(d.documentElement.scrollHeight<1800)await pause(30);
+ // Headless virtual time may never render, so Feed's ResizeObserver may never size the frame.
+ while(d.documentElement.scrollHeight<1800){const p=d.querySelector('.vd-feed-frame');if(p)p.style.height=p.contentDocument.body.getBoundingClientRect().height+'px';await pause(30);}
  const shown=()=>[...d.querySelectorAll('.vd-bar :is(.vd-title,.vd-status,.vd-general,button)')].filter(b=>getComputedStyle(b).display!=='none'&&b.getClientRects().length).every(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=w.innerHeight&&b.contains(d.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
  const rowHeight=()=>d.querySelector('.vd-bar').getBoundingClientRect().height;
  const top=shown(),height=rowHeight();
@@ -1190,6 +1191,52 @@ def test_mobile_controls_stay_pinned_while_scrolling(server, tmp_path, feed):
     assert result["pinned"] == 7 and result["collapsed"], result
     assert result["collapsedHeight"] <= 72, result
     assert result["contentClear"] and not result["overflow"], result
+
+
+TYPING_SCROLL_DRIVER = rb"""<html><body style="margin:0"><iframe src="CHILD" style="border:0;width:375px;height:700px"></iframe><script>
+const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\d+/,'wait=0'),o);
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const f=document.querySelector('iframe'),feed=FEED;
+ while(!f.contentDocument?.querySelector(feed?'[data-feed-fold=expand]':'.vd-bar .vd-row'))await pause(30);
+ const d=f.contentDocument,w=f.contentWindow;
+ if(feed){d.querySelector('[data-feed-fold=expand]').click();while(!d.querySelector('.vd-feed-sidebar .vd-bar .vd-row'))await pause(30);}
+ // Headless virtual time may never render, so Feed's ResizeObserver may never size the frame.
+ while(d.documentElement.scrollHeight<1800){const p=d.querySelector('.vd-feed-frame');if(p)p.style.height=p.contentDocument.body.getBoundingClientRect().height+'px';await pause(30);}
+ const type=async box=>{const seen=[];for(const c of 'abc'){d.execCommand('insertText',false,c);await pause(60);seen.push(w.scrollY);}return [box.value,...seen];};
+ w.scrollTo(0,500);await pause(100);
+ const general=d.querySelector('.vd-bar .vd-general');general.focus();await pause(60);
+ const focused=w.scrollY,pane=await type(general);
+ general.blur();w.scrollTo(0,500);await pause(100);
+ const page=feed?d.querySelector('.vd-feed-frame').contentDocument:d;
+ page.querySelector('.vd-note').click();await pause(60);
+ const sheet=await type(d.querySelector('.vd-sheet textarea'));
+ d.querySelector('.vd-sheet').remove();w.scrollTo(0,0);await pause(100);
+ const link=page.querySelector('#below');link.focus();await pause(100);
+ const offset=feed?d.querySelector('.vd-feed-frame').getBoundingClientRect().top:0;
+ const linkClear=link.getBoundingClientRect().bottom+offset<=d.querySelector('.vd-bar').getBoundingClientRect().top;
+ document.body.dataset.result=JSON.stringify({focused,pane,sheet,linkClear});
+})().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
+</script></body></html>"""
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome or Chromium")
+@pytest.mark.parametrize("feed", [False, True])
+def test_typing_in_the_pinned_pane_keeps_the_scroll_position(server, tmp_path, feed):
+    base, _ = server
+    content = b"""<html><body><main style="min-height:1800px"><p data-item="q" data-choices="yes|no">Question</p>
+<a id="below" href="#x" style="position:absolute;top:900px">Below the fold</a></main>
+<script>const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\\d+/,'wait=0'),o);</script></body></html>"""
+    child = publish(base, files={"index.html": content})
+    page = TYPING_SCROLL_DRIVER.replace(
+        b"CHILD", b"/feed" if feed else child["url"].encode()
+    ).replace(b"FEED", b"true" if feed else b"false")
+    driver = publish(base, files={"index.html": page})
+    httpx.post(f"{base}/api/reviews/{driver['id']}/close")
+    result = browser_result(driver["url"], tmp_path, 20000)
+    assert result.get("focused") == 500, result
+    assert result["pane"] == result["sheet"] == ["abc", 500, 500, 500], result
+    assert result["linkClear"], result
 
 
 CLOSE_ATTEMPT_PAGE = rb"""<html><body><p data-item="q" data-input="Answer">Question</p>

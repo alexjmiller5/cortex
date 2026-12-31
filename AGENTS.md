@@ -267,6 +267,8 @@ Question and element note editors open as a fixed bottom banner in the outer
 Feed window, retaining their originating review's save and keyboard handlers.
 On narrow screens it sits at the end of that active post, whose pane stays
 pinned (the sidebar is `display: contents` there: measure the pane, not the sidebar) while any of the post is on screen.
+The page's `scroll-padding-bottom` keeps focused content clear of that pane and is
+dropped while focus is inside the pane, so typing notes never scrolls the page.
 Its existing controls node moves between its frame and the sidebar, preserving
 listeners and the notes textarea. Focused notes keep their review active while
 typing; selecting another review is explicit. Jump to review navigates to an
