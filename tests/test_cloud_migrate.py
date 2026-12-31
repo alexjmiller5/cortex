@@ -22,3 +22,20 @@ def test_retries_only_a_bounded_ambiguous_operator_request():
             "mode": "importing"
         }
     assert requests == [("POST", "/_migration/begin", {"digest": "synthetic"})] * 2
+
+
+def test_an_attachment_may_exceed_the_manifest_limit_but_not_the_file_limit():
+    import base64
+
+    import pytest
+
+    tool = runpy.run_path(str(SCRIPT))
+
+    def snapshot(size):
+        blob = base64.b64encode(b"x" * size).decode()
+        entry = {"base64": blob, "sha256": "0" * 64, "bytes": size}
+        return {"reviews": [{"state": {"id": "a", "number": 1}, "files": {"big.png": entry}}]}
+
+    tool["checked_size"](snapshot(2 * 1024**2))
+    with pytest.raises(ValueError, match="attachment exceeds"):
+        tool["checked_size"](snapshot(tool["MAX_FILE"] + 1))

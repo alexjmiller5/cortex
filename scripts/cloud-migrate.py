@@ -22,6 +22,7 @@ from cortex.migration import (
 
 ROUTE = "/_migration"
 MAX_BODY = 1024**2
+MAX_FILE = 16 * 1024**2  # the largest attachment a publish has stored is under 8 MiB
 FILE_LIMIT = 128
 
 
@@ -64,7 +65,7 @@ def checked_size(snapshot):
             "review state and manifest exceed the Worker limit",
         )
         require(
-            all(len(base64.b64decode(entry["base64"])) <= MAX_BODY for entry in files.values()),
+            all(len(base64.b64decode(entry["base64"])) <= MAX_FILE for entry in files.values()),
             "attachment exceeds the Worker limit",
         )
 

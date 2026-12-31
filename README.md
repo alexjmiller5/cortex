@@ -309,7 +309,7 @@ state intact. Preview URLs stay disabled.
 The transfer commands accept the snapshot checked by the installed offline
 CLI. Load `CORTEX_OPERATOR_HEADERS` from the operator's secure credential
 source as a JSON map of Access headers. Use the HTTPS origin verified above.
-Each request sends at most one attachment or review, up to 1 MiB, with up to
+Each request sends at most one attachment (up to 16 MiB) or review (up to 1 MiB), with up to
 128 attachments per imported review. Validate these bounds before sending any
 bytes. A row is imported only after its complete manifest matches the staged
 objects. The target admits exactly one snapshot digest and only into an empty
