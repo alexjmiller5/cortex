@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     # a shell command `publish` runs after publishing, with CORTEX_REVIEW_ID and
     # CORTEX_REVIEW_URL set (e.g. something that wakes the agent on Done)
     publish_hook: str | None = None
+    # a shell command `close` runs after closing, with CORTEX_REVIEW_ID set
+    close_hook: str | None = None
     # an opaque label `publish` stores with the review; the server sends it back in the
     # notice when the review is finished
     reply_to: str | None = None

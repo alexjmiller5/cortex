@@ -103,6 +103,8 @@ Each entry carries `id`, `status`, `done_at` and `reply_to`. The publish hook
 (`CORTEX_PUBLISH_HOOK`) is optional: when a label is set and no hook is
 configured, `cortex publish` prints `the page's agent is told when it is
 finished` on stderr.
+`CORTEX_CLOSE_HOOK` (home-manager `closeHook`) runs after `cortex close`
+with `CORTEX_REVIEW_ID` set; its failure is only a warning.
 
 For protected origins, set `programs.cortex.proxyHeadersCommand` to an argv
 list, for example `[ "/path/to/credential-helper" "headers" ]`. The module

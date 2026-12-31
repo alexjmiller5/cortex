@@ -133,7 +133,7 @@ def publish(args, settings: Settings) -> int:
             print(f"review #{review['number']}", file=sys.stderr)
         warn_stale(http, settings)
     if settings.publish_hook:
-        run_publish_hook(settings.publish_hook, review)
+        run_hook(settings.publish_hook, review)
     elif reply_to:
         print("the page's agent is told when it is finished", file=sys.stderr)
     return 0
@@ -155,11 +155,11 @@ def update(args, settings: Settings) -> int:
     print(review["url"])
     # a finished review's waker has already fired; an open one's is still waiting
     if review["reopened"] and settings.publish_hook:
-        run_publish_hook(settings.publish_hook, review)
+        run_hook(settings.publish_hook, review)
     return 0
 
 
-def run_publish_hook(hook: str, review: dict) -> None:
+def run_hook(hook: str, review: dict, what: str = "publish") -> None:
     """Run the configured hook; its output goes to stderr, its failure is only a warning."""
     env = {**os.environ, "CORTEX_REVIEW_ID": review["id"], "CORTEX_REVIEW_URL": review["url"]}
     done = subprocess.run(
@@ -174,10 +174,7 @@ def run_publish_hook(hook: str, review: dict) -> None:
     if done.stdout:
         print(done.stdout.rstrip(), file=sys.stderr)
     if done.returncode:
-        print(
-            f"cortex: publish hook failed (exit {done.returncode}); the review is published",
-            file=sys.stderr,
-        )
+        print(f"cortex: {what} hook failed (exit {done.returncode})", file=sys.stderr)
 
 
 def wait(args, settings: Settings) -> int:
@@ -254,6 +251,8 @@ def close(args, settings: Settings) -> int:
             return 4
         r.raise_for_status()
     print(f"closed {args.id}")
+    if settings.close_hook:
+        run_hook(settings.close_hook, {"id": args.id, "url": ""}, "close")
     return 0
 
 

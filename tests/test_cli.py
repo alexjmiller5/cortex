@@ -196,6 +196,18 @@ def test_a_failing_publish_hook_never_fails_the_publish(base, review_dir, capsys
     assert "publish hook failed (exit 7)" in err and "nope" in err
 
 
+def test_close_runs_the_close_hook_and_a_failing_hook_never_fails_it(
+    base, review_dir, capsys, monkeypatch, tmp_path
+):
+    _, out, _ = run(capsys, "publish", str(review_dir))
+    rid = out.strip().rstrip("/").rsplit("/", 1)[1]
+    seen = tmp_path / "closed.txt"
+    monkeypatch.setenv("CORTEX_CLOSE_HOOK", f'echo "$CORTEX_REVIEW_ID" > {seen}; exit 7')
+    code, out, err = run(capsys, "close", rid)
+    assert code == 0 and seen.read_text().strip() == rid
+    assert "close hook failed (exit 7)" in err
+
+
 NOTES_MD = """# Five decisions
 
 Where these came from.

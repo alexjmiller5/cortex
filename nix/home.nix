@@ -36,6 +36,12 @@ in
       example = [ "/path/to/credential-helper" "headers" ];
     };
 
+    closeHook = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Shell command `cortex close` runs after closing, exported as CORTEX_CLOSE_HOOK. It sees CORTEX_REVIEW_ID.";
+    };
+
     replyToCommand = lib.mkOption {
       type = lib.types.nullOr (lib.types.nonEmptyListOf lib.types.str);
       default = null;
@@ -78,6 +84,7 @@ in
     // lib.optionalAttrs (cfg.replyToCommand != null) {
       CORTEX_REPLY_TO_COMMAND = builtins.toJSON cfg.replyToCommand;
     }
+    // lib.optionalAttrs (cfg.closeHook != null) { CORTEX_CLOSE_HOOK = cfg.closeHook; }
     // lib.optionalAttrs (cfg.publishHook != null) { CORTEX_PUBLISH_HOOK = cfg.publishHook; };
     # Session variables reach only shells that read them fresh. Shells that
     # inherit an older session's environment (terminal multiplexer panes, ssh
@@ -88,6 +95,8 @@ in
         "export CORTEX_PROXY_HEADERS_COMMAND=${lib.escapeShellArg proxyHeadersCommand}\n"
       + lib.optionalString (cfg.replyToCommand != null)
         "export CORTEX_REPLY_TO_COMMAND=${lib.escapeShellArg (builtins.toJSON cfg.replyToCommand)}\n"
+      + lib.optionalString (cfg.closeHook != null)
+        "export CORTEX_CLOSE_HOOK=${lib.escapeShellArg cfg.closeHook}\n"
       + lib.optionalString (cfg.publishHook != null)
         "export CORTEX_PUBLISH_HOOK=${lib.escapeShellArg cfg.publishHook}\n"
     );
