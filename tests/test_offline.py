@@ -314,7 +314,9 @@ OUTAGE_PAGE = r"""<html><body><h1>Report</h1><script>
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const button = () => document.querySelector(".vd-submit-action");
 (async () => {
-  if (!navigator.serviceWorker.controller) { await navigator.serviceWorker.ready; return location.reload(); }
+  // the first visit alone has to be enough
+  const kept = async () => (await caches.match(location.pathname)) && (await caches.match("/_cortex/cortex.js"));
+  if (!navigator.serviceWorker.controller) { await navigator.serviceWorker.ready; while (!await kept()) await pause(50); }
   while (!document.querySelector(".vd-bar .vd-general")) await pause(20);
   const general = document.querySelector(".vd-general"), shown = general.value;
   const up = await fetch("/api/reviews").then(() => true, () => false);

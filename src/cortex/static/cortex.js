@@ -411,7 +411,8 @@
       const cache = await window.caches?.open("cortex");
       for (const { url } of await cache?.keys() || []) {
         const review = new URL(url).pathname.match(/^\/(?:r|api\/reviews)\/([^/]+)/)?.[1];
-        if (review && !unsent(review) && list.querySelector(`[data-review="${review}"]`)?.dataset.status !== "open") await cache.delete(url);
+        const row = review && list.querySelector(`[data-review="${review}"]`);
+        if (row && row.dataset.status !== "open" && !unsent(review)) await cache.delete(url);
       }
     };
     let latestNumber = 0;
@@ -1039,6 +1040,14 @@
 
   // Keeps pages readable offline; needs HTTPS or localhost.
   navigator.serviceWorker?.register("/_cortex/sw.js", { scope: "/" }).catch(() => {});
+  // The first visit loads before the worker runs, so it stores its own files.
+  if (navigator.serviceWorker && !navigator.serviceWorker.controller) addEventListener("load", async () => {
+    const files = performance.getEntriesByType("resource").map((entry) => new URL(entry.name))
+      .filter((url) => url.origin === location.origin && /^\/(r|_cortex)\//.test(url.pathname)).map((url) => url.pathname);
+    const page = ["/feed", "/list"].includes(location.pathname) ? "/" : location.pathname;
+    const cache = await window.caches?.open("cortex").catch(() => null);
+    for (const file of new Set([page, ...files])) cache?.add(file).catch(() => {});
+  });
   const start = () => ["/", "/feed", "/list"].includes(location.pathname) ? bootIndex() : boot();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
