@@ -242,7 +242,7 @@ error and keep the original state available for retry.
 The front page lists every retained review. Each review has a durable sequential number, assigned on first creation and preserved across restart and reopening. Finished reviews remain linked at the bottom in muted text. Every review includes an All reviews link to the front page. The CLI publish output and list include the review number.
 
 Review pages and the index supply a local Cortex favicon, Apple touch icon and
-home-screen manifest. The SVG master depicts a reviewed page and approval mark;
+home-screen manifest. The SVG master depicts a brain, the cortex the project is named after;
 180/192/512 PNGs use an opaque background and a mask-safe inset. Existing explicit
 author metadata wins. The hosted Worker also embeds the default touch PNG in
 the page for iOS installation without a second authenticated request, and the
