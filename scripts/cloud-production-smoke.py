@@ -146,8 +146,19 @@ def exercise(root, env, anonymous, operator, client, reviewer=None):
     if reviewer:
         for page in ("/", "/feed", "/list", f"/r/{rid}/"):
             check_install_metadata(reviewer, page)
-        assert anonymous.get("/_cortex/apple-touch-icon.png").status_code in (302, 401, 403)
-        assert anonymous.get("/_cortex/manifest.webmanifest").status_code in (302, 401, 403)
+        for name in (
+            "favicon.svg",
+            "apple-touch-icon.png",
+            "icon-192.png",
+            "icon-512.png",
+            "manifest.webmanifest",
+        ):
+            assert (
+                anonymous.get(f"/_cortex/{name}").raise_for_status().content
+                == (ROOT / "src/cortex/static" / name).read_bytes()
+            )
+        for private in ("/", "/_cortex/cortex.js", f"/r/{rid}/"):
+            assert anonymous.get(private).status_code in (302, 401, 403)
         for review in source["reviews"]:
             link = "/r/" + review["state"]["id"] + "/"
             assert reviewer.get(link).status_code == 200

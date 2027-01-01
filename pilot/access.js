@@ -4,7 +4,14 @@ export const apiPath = new RegExp(`^/api/reviews/(${reviewId})(?:/(state|files|w
 
 export const migrationPath = path => path === "/_migration" || path.startsWith("/_migration/");
 
+// iOS loads Home Screen icons without the Access cookie. scripts/cf-production.py opens the same paths at the edge.
+export const publicFiles = [
+  "/_cortex/favicon.svg", "/_cortex/apple-touch-icon.png", "/_cortex/icon-192.png",
+  "/_cortex/icon-512.png", "/_cortex/manifest.webmanifest",
+];
+
 export async function permits(env, access, method, path) {
+  if (method === "GET" && publicFiles.includes(path)) return true;
   if (!env.ACCESS_AUDIENCE || access?.aud !== env.ACCESS_AUDIENCE) return false;
   if (env.LOCAL_PILOT === "1" && env.PRODUCTION !== "1") return true;
   const production = env.PRODUCTION === "1";

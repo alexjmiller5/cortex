@@ -297,6 +297,10 @@ state intact. Preview URLs stay disabled.
    just cloud production check
    ```
 
+   `access` also keeps the `Cortex Icons` application, which lets anyone
+   load the five icon and manifest files so a phone can show the Home
+   Screen icon. Reviews and all other paths still require sign-in.
+
    Verify the deployment and confirm the Access operator reports
    `mode=empty`, `count=0`, `lastNumber=0`. Both clients must be denied the
    operator endpoints. Check anonymous denial on the Worker origin before any

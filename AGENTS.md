@@ -246,7 +246,10 @@ home-screen manifest. The SVG master depicts a reviewed page and approval mark;
 180/192/512 PNGs use an opaque background and a mask-safe inset. Existing explicit
 author metadata wins. The hosted Worker also embeds the default touch PNG in
 the page for iOS installation without a second authenticated request, and the
-default manifest link requests browser credentials. Header injection parses
+default manifest link requests browser credentials. The icon files and the
+manifest are public: `publicFiles` in `pilot/access.js` and the bypass
+application in `scripts/cf-production.py` list the same five paths, and
+everything else stays behind Access. Header injection parses
 actual tags, preserves a leading doctype and ignores tag-like strings in
 scripts/comments.
 Mobile text fields use 16px text and the review/index use fast-tap manipulation

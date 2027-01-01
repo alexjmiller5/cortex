@@ -19,6 +19,15 @@ SERVICE_NAMES = {
     "rehearsal": ("Cortex Rehearsal CLI", "Cortex Rehearsal Operator"),
 }
 
+# the same list as publicFiles in pilot/access.js
+PUBLIC_FILES = (
+    "/_cortex/favicon.svg",
+    "/_cortex/apple-touch-icon.png",
+    "/_cortex/icon-192.png",
+    "/_cortex/icon-512.png",
+    "/_cortex/manifest.webmanifest",
+)
+
 
 def result(response):
     body = response.json()
@@ -277,6 +286,44 @@ def ensure_access(api, account, target, worker_id, reviewer, apply, client_token
     }
 
 
+def icon_app(host, *, name):
+    return {
+        "name": name,
+        "type": "self_hosted",
+        "destinations": [{"type": "public", "uri": host + path} for path in PUBLIC_FILES],
+        "app_launcher_visible": False,
+        "policies": [{"name": "Icons", "decision": "bypass", "include": [{"everyone": {}}]}],
+    }
+
+
+def ensure_icons(api, account, target, host, apply):
+    """Open only the icon and manifest paths; the Worker application guards the rest."""
+    name = {"production": "Cortex Icons", "rehearsal": "Cortex Rehearsal Icons"}[target]
+    path = f"{account}/access/apps"
+    owned = [app for app in result(api.get(path)) if app["name"] == name]
+    if len(owned) > 1 or not owned and not apply:
+        raise SystemExit(f"Expected one icon Access application; found {len(owned)}")
+    spec = icon_app(host, name=name)
+    if apply:
+        app = result(
+            api.put(f"{path}/{owned[0]['id']}", json=spec) if owned else api.post(path, json=spec)
+        )
+    else:
+        app = owned[0]
+    actual = result(api.get(f"{path}/{app['id']}"))
+    policies = result(api.get(f"{path}/{app['id']}/policies"))
+
+    def uris(value):
+        return sorted((d["type"], d.get("uri")) for d in value.get("destinations") or [])
+
+    if uris(actual) != uris(spec) or [
+        (p["decision"], p["include"], p.get("exclude") or [], p.get("require") or [])
+        for p in policies
+    ] != [("bypass", [{"everyone": {}}], [], [])]:
+        raise SystemExit("The icon Access application differs from the public files")
+    return {"icon_app_id": app["id"]}
+
+
 def repository_variables(target, info):
     variables = {
         "D1_ID": info["d1_id"],
@@ -370,7 +417,10 @@ def main():
             team = result(api.get(f"{account}/access/organizations"))
             info["issuer"] = "https://" + team["auth_domain"]
             account_subdomain = result(api.get(f"{account}/workers/subdomain"))["subdomain"]
-            info["origin"] = f"https://{name}.{account_subdomain}.workers.dev"
+            host = f"{name}.{account_subdomain}.workers.dev"
+            info["origin"] = f"https://{host}"
+            if not staging:
+                info |= ensure_icons(api, account, args.target, host, args.action == "access")
         if args.set_ci_vars:
             repository_variables(args.target, info)
         print(json.dumps(info))

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { permits } from "./access.js";
+import { permits, publicFiles } from "./access.js";
 
 const env = {
   ACCESS_AUDIENCE: "pilot",
@@ -18,6 +18,21 @@ test("protects everything unless Access supplies the configured identity", async
   ]) {
     expect(await permits(env, denied, "GET", "/_cortex/cortex.js")).toBe(false);
   }
+});
+
+test("serves only the icon and manifest files without an identity", async () => {
+  expect(publicFiles).toEqual([
+    "/_cortex/favicon.svg", "/_cortex/apple-touch-icon.png", "/_cortex/icon-192.png",
+    "/_cortex/icon-512.png", "/_cortex/manifest.webmanifest",
+  ]);
+  for (const path of publicFiles) {
+    expect(await permits(env, undefined, "GET", path)).toBe(true);
+    expect(await permits(env, undefined, "POST", path)).toBe(false);
+    expect(await permits(env, undefined, "GET", path + "/")).toBe(false);
+    expect(await permits(env, undefined, "GET", path + "x")).toBe(false);
+  }
+  for (const path of ["/", "/_cortex/", "/_cortex/cortex.css", "/api/reviews", "/r/" + id + "/", "/r/" + id + "/favicon.svg"])
+    expect(await permits(env, undefined, "GET", path)).toBe(false);
 });
 
 test("allows the reviewer to view and answer and the CLI to publish and receive", async () => {

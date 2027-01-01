@@ -1,5 +1,6 @@
 """Contract for the production and rehearsal Cloudflare Access policy."""
 
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -36,6 +37,49 @@ def test_access_policy_is_restricted_to_one_worker_reviewer_and_cli():
         ("allow", [{"email": {"email": "reader@example.test"}}]),
         ("non_identity", [{"service_token": {"token_id": "token-id"}}]),
     ]
+
+
+def test_public_access_covers_exactly_the_files_the_worker_serves_without_sign_in():
+    production = runpy.run_path(str(PRODUCTION))
+    app = production["icon_app"]("cortex.example.test", name="Cortex Icons")
+    source = (PRODUCTION.parents[1] / "pilot" / "access.js").read_text()
+    served = re.findall(r'"(/_cortex/[^"]+)"', source)
+    assert len(served) == 5
+    assert app["destinations"] == [
+        {"type": "public", "uri": "cortex.example.test" + path} for path in served
+    ]
+    assert [(p["decision"], p["include"]) for p in app["policies"]] == [
+        ("bypass", [{"everyone": {}}])
+    ]
+
+
+@pytest.mark.parametrize("drift", ["none", "missing", "wider", "policy"])
+def test_icon_access_readback_refuses_drift(drift, monkeypatch):
+    production = runpy.run_path(str(PRODUCTION))
+    ensure = production["ensure_icons"]
+    monkeypatch.setitem(ensure.__globals__, "result", lambda value: value)
+    app = production["icon_app"]("cortex.example.test", name="Cortex Icons") | {"id": "icons"}
+    if drift == "wider":
+        app["destinations"] = [{"type": "public", "uri": "cortex.example.test"}]
+    if drift == "policy":
+        app["policies"] = [{"name": "Icons", "decision": "allow", "include": [{"everyone": {}}]}]
+
+    class API:
+        def get(self, path):
+            return {
+                "apps": [] if drift == "missing" else [app],
+                "icons": app,
+                "policies": app["policies"],
+            }[path.split("/")[-1]]
+
+    def check():
+        return ensure(API(), "account", "production", "cortex.example.test", False)
+
+    if drift == "none":
+        assert check() == {"icon_app_id": "icons"}
+    else:
+        with pytest.raises(SystemExit, match="icon"):
+            check()
 
 
 def test_ci_token_policy_targets_the_dedicated_worker_only():
