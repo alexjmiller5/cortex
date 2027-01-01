@@ -20,9 +20,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: astral-sh/setup-uv@v7
@@ -37,7 +37,7 @@ jobs:
           export PATH="$(bun pm bin --global):$PATH"
           uv run scripts/cloud-production-smoke.py
       - uses: 1Password/install-cli-action@v4
-      - uses: 1password/load-secrets-action@v2
+      - uses: 1password/load-secrets-action@v5
         with:
           export-env: true
         env:
