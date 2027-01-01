@@ -67,6 +67,7 @@ def browser_result(root, env, browser, url):
             browser,
             "--headless",
             "--no-first-run",
+            "--disable-extensions",
             f"--user-data-dir={root / 'chrome'}",
             "--virtual-time-budget=6000",
             "--dump-dom",

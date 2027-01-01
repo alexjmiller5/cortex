@@ -226,7 +226,9 @@ CHROME = next(
 
 def browser_result(url, tmp_path, budget):
     """Load url in headless Chrome; return the JSON the page left in body[data-result]."""
-    args = ["--headless", "--no-first-run", f"--user-data-dir={tmp_path}/chrome"]
+    # Without the flag every launch downloads the machine policy's extensions.
+    args = ["--headless", "--no-first-run", "--disable-extensions"]
+    args += [f"--user-data-dir={tmp_path}/chrome"]
     # An earlier document gives the tested tab ordinary browser history, so a
     # review cannot close the DOM-dump harness after successfully submitting.
     initial = "data:text/html," + quote(f"<script>location.href={json.dumps(url)}</script>")
@@ -692,6 +694,8 @@ def test_deleting_last_comment_removes_its_target_outline(server, tmp_path):
 REOPEN_NOTE_PAGE = b"""<html><body>
 <p data-item="q" data-choices="yes|no"><span>Question</span></p>
 <script>
+const realFetch = window.fetch;
+window.fetch = (url, opts) => realFetch(String(url).replace(/wait=\\d+/, "wait=0"), opts);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const button = text => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === text);
 (async () => {
