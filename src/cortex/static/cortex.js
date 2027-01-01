@@ -8,6 +8,10 @@
  * Everything else is annotatable in comment mode (tap any element).
  * Done sends only what the reviewer touched; the accept buttons are the way to
  * take a recommendation. A page with nothing to answer gets "Got it" instead.
+ *
+ * Every edit goes to an outbox in localStorage first and leaves it when the
+ * server has it, so edits survive reloads and time offline. `state` is always
+ * merge(remote, outbox): the server's copy with the unsent edits on top.
  */
 (() => {
   const id = location.pathname.split("/")[2];
@@ -15,6 +19,8 @@
   const feedFrame = window.frameElement?.classList.contains("vd-feed-frame") ? window.frameElement : null;
   if (feedFrame) document.body.classList.add("vd-feed-embedded");
   let state = null;
+  let remote = null;
+  let offline = false;
   let saveTimer = null;
   let commentMode = false;
   let finishing = false;
@@ -48,6 +54,155 @@
     dialogDocument.body.append(dialog);
     dialog.showModal();
   };
+
+  // --- outbox: one localStorage entry per review, {"<kind>:<key>": edit} ------
+
+  const outboxKey = (review) => `cortex:outbox:${review}`;
+  const memory = {}; // holds the edits when the browser refuses storage
+  const readBox = (review) => {
+    if (memory[review]) return structuredClone(memory[review]);
+    try { return JSON.parse(localStorage.getItem(outboxKey(review))) || {}; } catch { return {}; }
+  };
+  const writeBox = (review, box) => {
+    try {
+      if (Object.keys(box).length) localStorage.setItem(outboxKey(review), JSON.stringify(box));
+      else localStorage.removeItem(outboxKey(review));
+      delete memory[review];
+    } catch { memory[review] = structuredClone(box); }
+  };
+  const unsentReviews = () => {
+    try { return Object.keys(localStorage).filter((k) => k.startsWith(outboxKey(""))).map((k) => k.slice(outboxKey("").length)); } catch { return []; }
+  };
+  const unsent = (review) => Object.keys(readBox(review)).length > 0;
+
+  // Three-way merge of a text, by paragraph: text changed on both sides keeps both versions.
+  // `sent` is a value whose save got no reply, so the server may already hold it.
+  const mergeText = (server, { base, value, sent }) => {
+    const framed = `\n\n${server}\n\n`;
+    const has = (text) => !!text && framed.includes(`\n\n${text}\n\n`);
+    if (has(sent)) base = sent;
+    if (server === base || value.startsWith(server)) return value;
+    if (has(base) && !(value.includes(base) && has(value))) {
+      const merged = framed.replace(`\n\n${base}\n\n`, () => `\n\n${value}\n\n`).slice(2, -2);
+      return value ? merged : merged.trim();
+    }
+    return !value || has(value) ? server : `${server}\n\n${value}`;
+  };
+
+  const splitField = (field) => [field.slice(0, field.indexOf(":")), field.slice(field.indexOf(":") + 1)];
+  const valueOf = (from, field) => {
+    const [kind, key] = splitField(field);
+    if (kind === "general") return from.general || "";
+    if (kind === "note") return from.comments.find((c) => c.at === key)?.text || "";
+    if (kind === "text") return from.answers[key]?.text || "";
+    if (kind === "choices") return from.answers[key]?.choices || [];
+    if (kind === "choice") return from.answers[key]?.choice ?? null;
+    return from.status;
+  };
+  const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+  const contentDiffers = (a, b) => ["answers", "comments", "general"].some((k) => differs(a[k], b[k]));
+
+  const merge = (from, box) => {
+    const next = structuredClone(from);
+    for (const [field, edit] of Object.entries(box)) {
+      const [kind, key] = splitField(field);
+      if (kind === "general") next.general = mergeText(next.general || "", edit);
+      else if (kind === "note") {
+        // a note is identified by its creation time; a deleted note is one with no text
+        const i = next.comments.findIndex((c) => c.at === key);
+        const text = mergeText(next.comments[i]?.text || "", edit);
+        if (i < 0) { if (text) next.comments.push({ ...edit.note, text }); }
+        else if (text) next.comments[i] = { ...next.comments[i], text };
+        else next.comments.splice(i, 1);
+      } else if (kind !== "status") {
+        const answer = { ...next.answers[key], defaulted: edit.defaulted ?? false };
+        if (kind === "text") answer.text = mergeText(answer.text || "", edit);
+        else if (kind === "choices") {
+          // my picks and unpicks, on top of theirs
+          const theirs = answer.choices || [];
+          answer.choices = edit.order.filter((c) =>
+            (edit.value.includes(c) === edit.base.includes(c) ? theirs : edit.value).includes(c));
+        } else {
+          // one pick only: when both sides changed it, the later click stands
+          if ((answer.choice ?? null) !== edit.base && answer.picked_at > edit.at) continue;
+          if (edit.value === null) for (const k of ["choice", "picked_at", "defaulted"]) delete answer[k];
+          else Object.assign(answer, { choice: edit.value, picked_at: edit.at });
+        }
+        if (Object.keys(answer).length) next.answers[key] = answer;
+        else delete next.answers[key];
+      }
+    }
+    const finish = box["status:"];
+    const edited = contentDiffers(from, next);
+    // Done on a page the agent has since replaced does not count for the new page.
+    if (finish && finish.revision === from.revision) {
+      if (finish.value === "open" || from.status !== "closed" || edited) next.status = finish.value;
+    } else if (edited) next.status = "open"; // the agent has not seen these edits
+    return next;
+  };
+
+  // Notes are told apart by creation time; give one to any that lacks it.
+  const dated = (review) => {
+    review.comments?.forEach((c, i) => { c.at ??= `note-${i}`; });
+    return review;
+  };
+  const request = async (url, options) => {
+    let r;
+    // a dead connection that still looks connected counts as offline too
+    try { r = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000), ...options }); }
+    catch { throw Object.assign(new Error("offline"), { offline: true }); }
+    if (r.status === 409) return null;
+    if (!r.ok) throw Object.assign(new Error(`request failed: ${r.status}`), { signedOut: r.type === "opaqueredirect" });
+    return dated(await r.json());
+  };
+
+  // Send a review's outbox. Every save names the version it was merged into; the
+  // server refuses (409) if another device saved since, and the merge runs again.
+  const sync = async (review, known = null) => {
+    const url = `/api/reviews/${review}`;
+    // an earlier save got no reply: see whether it landed before sending again
+    if (Object.values(readBox(review)).some((edit) => "sent" in edit)) known = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const from = known || await request(url);
+      known = null;
+      if (!from) continue;
+      const box = readBox(review);
+      const next = merge(from, box);
+      const edited = contentDiffers(from, next);
+      let saved = from;
+      if (edited || next.status !== from.status) {
+        if (from.status !== "open") {
+          known = await request(`${url}/reopen`, { method: "POST" });
+          continue;
+        }
+        for (const edit of Object.values(box)) edit.sent = edit.value;
+        writeBox(review, box);
+        const patch = { version: from.version };
+        if (next.status !== from.status) patch.status = next.status;
+        if (differs(from.comments, next.comments)) patch.comments = next.comments;
+        if (differs(from.general, next.general)) patch.general = next.general;
+        for (const key of Object.keys({ ...from.answers, ...next.answers })) {
+          const before = from.answers[key], after = next.answers[key];
+          if (differs(before, after)) (patch.answers ||= {})[key] =
+            { ...after, ...(before?.choice && !after?.choice ? { choice: null } : {}) };
+        }
+        saved = await request(`${url}/state`, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+        });
+        if (!saved) continue;
+      }
+      const latest = readBox(review);
+      for (const [field, edit] of Object.entries(box)) {
+        if (!differs(latest[field], edit)) delete latest[field];
+        else if (latest[field]) { latest[field].base = edit.value; delete latest[field].sent; }
+      }
+      writeBox(review, latest);
+      return saved;
+    }
+    throw new Error("the review keeps changing");
+  };
+
+  // --- index ---------------------------------------------------------------
 
   const bootIndex = () => {
     const index = document.querySelector(".vd-index");
@@ -199,6 +354,8 @@
         post.remove();
         jump.querySelector(`option[value="${row.dataset.review}"]`)?.remove();
         visiblePost();
+        showUnsent();
+        sendUnsent();
         row.dataset.status = event.detail.status;
         row.classList.add("vd-finished");
         row.querySelector("small").textContent = event.detail.status;
@@ -212,11 +369,56 @@
       feed.append(post);
       jump.append(el("option", { value: row.dataset.review }, link.textContent));
     };
+    // Reviews finished or edited offline send from here once their own page is gone.
+    const unsentNote = el("p", { class: "vd-unsent", role: "status", hidden: "" });
+    index.querySelector(".vd-view-switch").after(unsentNote);
+    const waiting = () => unsentReviews().filter((review) => !feed.querySelector(`[data-review="${review}"]`));
+    const showUnsent = () => {
+      const count = waiting().length;
+      unsentNote.hidden = !count;
+      unsentNote.textContent = `${count === 1 ? "1 review is" : `${count} reviews are`} saved on this device, not sent yet. Cortex sends ${count === 1 ? "it" : "them"} when you are back online; if this stays, reload to sign in.`;
+    };
+    let sending = false, sendTimer;
+    const sendUnsent = async () => {
+      if (sending) return;
+      sending = true;
+      for (const review of waiting()) {
+        try {
+          const { status } = await sync(review);
+          const row = list.querySelector(`[data-review="${review}"]`);
+          if (status !== "open" || !row || row.dataset.status === "open") continue;
+          // the edits reopened it, or the agent replaced the page before Done arrived
+          row.dataset.status = "open";
+          row.classList.remove("vd-finished");
+          row.querySelector("small").textContent = "open";
+          const button = row.querySelector("button");
+          button.dataset.action = "close"; button.textContent = "Close"; button.setAttribute("aria-label", "Close review");
+          if (feedReady) { mountPost(row); emptyFeed(); }
+        } catch (error) { if (error.offline) break; }
+      }
+      sending = false;
+      showUnsent();
+      clearTimeout(sendTimer);
+      if (waiting().length) sendTimer = setTimeout(sendUnsent, navigator.onLine ? 5000 : 30000);
+    };
+    addEventListener("online", () => {
+      // pages that could not load offline
+      feed.querySelectorAll("iframe").forEach((frame) => { if (!frame.cortexControls) frame.src = frame.getAttribute("src"); });
+      sendUnsent();
+    });
+    // Offline copies are kept for open reviews only.
+    const dropOldCopies = async () => {
+      const cache = await window.caches?.open("cortex");
+      for (const { url } of await cache?.keys() || []) {
+        const review = new URL(url).pathname.match(/^\/(?:r|api\/reviews)\/([^/]+)/)?.[1];
+        if (review && !unsent(review) && list.querySelector(`[data-review="${review}"]`)?.dataset.status !== "open") await cache.delete(url);
+      }
+    };
     let latestNumber = 0;
     for (const row of list.querySelectorAll("[data-number]")) {
       latestNumber = Math.max(latestNumber, Number(row.dataset.number));
     }
-    let refreshTimer, refreshing = false;
+    let refreshTimer, refreshing = false, copiesChecked = false;
     const refreshFeed = async () => {
       clearTimeout(refreshTimer);
       if (document.hidden || feed.hidden || refreshing) return;
@@ -225,6 +427,7 @@
         const response = await fetch(`/api/reviews?after=${latestNumber}`);
         if (!response.ok || feed.hidden || document.hidden) return;
         const { reviews } = await response.json();
+        if (!copiesChecked) { copiesChecked = true; dropOldCopies().catch(() => {}); }
         if (feed.hidden || document.hidden || !reviews.length) return;
         for (const { id, title, status, created, number } of reviews.reverse()) {
           const action = status === "closed" ? "Reopen" : "Close";
@@ -278,6 +481,8 @@
     const routeView = () => setView(location.pathname === "/list" ? "list" : "feed");
     addEventListener("popstate", routeView);
     routeView();
+    showUnsent();
+    sendUnsent();
     list.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-action]");
       if (!button) return;
@@ -326,6 +531,8 @@
     parent.append(...after);
   };
   const typing = (box) => box === box.ownerDocument.activeElement;
+  // The box being typed in keeps its text; `shown` is what the reviewer last saw there.
+  const show = (box, text) => { if (!typing(box)) box.value = box.shown = text; };
   const submitKey = (e) => e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing;
 
   const items = () => [...document.querySelectorAll("[data-item]")];
@@ -353,49 +560,61 @@
 
   // --- persistence -------------------------------------------------------
 
-  const put = async (patch) => {
-    const r = await fetch(`${api}/state`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (!r.ok) throw new Error(`save failed: ${r.status}`);
-    const saved = await r.json();
-    state = { ...saved, ...pending, answers: { ...saved.answers, ...pending.answers } };
-    if (replaced(state)) return location.reload();
-    render();
+  const refresh = () => { state = merge(remote, readBox(id)); };
+  const adopt = (latest) => {
+    if (remote && latest.version < remote.version) return;
+    remote = dated(latest);
+    refresh();
+    // what an offline reload starts from
+    window.caches?.open("cortex").then((cache) => cache.put(api, new Response(JSON.stringify(remote)))).catch(() => {});
   };
 
-  const setAnswer = (key, patch) => {
-    state.answers[key] = { ...answer(key), ...patch, defaulted: false };
-    queueSave({ answers: { [key]: state.answers[key] } });
+  const record = (field, value, extra = {}) => {
+    const box = readBox(id), base = valueOf(remote, field), old = box[field];
+    box[field] = { value, base, at: new Date().toISOString(), ...extra };
+    if (old && !differs(old.base, box[field].base)) box[field].sent = old.sent;
+    writeBox(id, box);
+    refresh();
   };
-
-  const queueSave = (patch) => {
-    pending = { ...pending, ...patch, answers: { ...(pending.answers || {}), ...(patch.answers || {}) } };
+  const edit = (field, value, extra) => {
+    record(field, value, extra);
     status("saving…");
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 400);
   };
-  let pending = {};
+
+  const editText = (field, box) => {
+    // another device changed this text while it was being typed here: merge with what was on screen
+    const behind = box.shown !== valueOf(state, field);
+    edit(field, box.value, behind ? { base: readBox(id)[field]?.base ?? box.shown } : {});
+    box.shown = box.value;
+  };
+
   let saving = null;
   const flush = async () => {
     clearTimeout(saveTimer);
     // Done must wait for the autosave already on the wire, including its failure.
     while (saving) if (!await saving) return false;
-    const patch = pending;
-    pending = {};
-    if (!Object.keys(patch).length) return true;
+    if (!unsent(id)) return true;
     saving = (async () => {
       try {
-        await put(patch);
-        status("saved");
+        const saved = await sync(id, remote);
+        offline = false;
+        adopt(saved);
+        if (replaced(saved)) location.reload();
+        else render();
+        if (state.status === "open") status("saved");
         return true;
       } catch (e) {
-        pending = { ...patch, ...pending, answers: { ...patch.answers, ...pending.answers } };
-        if (paneBody) collapsePane(false);
-        status("not saved - retrying; answers have not been sent");
-        saveTimer = setTimeout(flush, 2000);
+        offline = !!e.offline;
+        if (offline) render();
+        else {
+          if (paneBody) collapsePane(false);
+          status(e.signedOut ? "signed out - reload to sign in; your answers are saved on this device"
+            : "not saved - retrying; answers have not been sent");
+        }
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(flush, navigator.onLine ? 2000 : 30000);
         return false;
       } finally {
         saving = null;
@@ -434,14 +653,14 @@
               if (multi) {
                 const now = answer(key).choices || [];
                 const next = now.includes(choice) ? now.filter((c) => c !== choice) : choices.filter((c) => c === choice || now.includes(c));
-                setAnswer(key, { choices: next });
+                edit(`choices:${key}`, next, { order: choices });
                 btn.classList.toggle("vd-picked", next.includes(choice));
                 btn.setAttribute("aria-pressed", String(next.includes(choice)));
                 slot.querySelector(".vd-tag")?.remove();
                 return;
               }
               const nextChoice = answer(key).choice === choice ? null : choice;
-              setAnswer(key, { choice: nextChoice });
+              edit(`choice:${key}`, nextChoice);
               for (const button of group.children) {
                 const selected = button.textContent === nextChoice;
                 button.classList.toggle("vd-picked", selected);
@@ -463,17 +682,16 @@
         el("textarea", {
           class: "vd-text",
           placeholder: item.dataset.input || "your answer",
-          oninput: (e) => setAnswer(key, { text: e.target.value }),
+          oninput: (e) => editText(`text:${key}`, e.target),
         });
-      if (!typing(box)) box.value = current.text || "";
+      show(box, current.text || "");
     }
     const mine = state.comments.filter((c) => c.item === key);
     const noteBtn = el(
       "button",
       { type: "button", class: "vd-note", onclick: () => {
           // reopen the item's latest note instead of stacking a new one
-          const last = state.comments.findLastIndex((c) => c.item === key);
-          compose(item, key, last < 0 ? null : last);
+          compose(item, key, state.comments.findLast((c) => c.item === key));
         } },
       mine.length ? `notes (${mine.length})` : "note"
     );
@@ -483,19 +701,13 @@
   };
 
   const acceptAll = (scope) => {
-    const patch = {};
     for (const item of scope.querySelectorAll("[data-item][data-choices]")) {
       const key = item.dataset.item;
       if (multiple(item)) {
         if (answer(key).choices?.length || !defaultsFor(item).length) continue;
-        state.answers[key] = { ...answer(key), choices: defaultsFor(item), defaulted: true };
-        patch[key] = state.answers[key];
-      } else if (!answer(key).choice) {
-        state.answers[key] = { ...answer(key), choice: defaultFor(item), defaulted: true };
-        patch[key] = state.answers[key];
-      }
+        edit(`choices:${key}`, defaultsFor(item), { order: item.dataset.choices.split("|").filter(Boolean), defaulted: true });
+      } else if (!answer(key).choice) edit(`choice:${key}`, defaultFor(item), { defaulted: true });
     }
-    if (Object.keys(patch).length) queueSave({ answers: patch });
     render();
   };
 
@@ -517,32 +729,27 @@
     return parts.join(" > ");
   };
 
-  const compose = (target, itemKey = null, existingIndex = null) => {
+  const compose = (target, itemKey = null, existing = null) => {
     if (finishing) return;
     const sheetDocument = feedFrame ? window.parent.document : document;
     // one sheet at a time: re-clicking note must not stack sheets that each add a note
     sheetDocument.querySelectorAll(".vd-sheet").forEach((s) => s.remove());
-    const existing = existingIndex === null ? null : state.comments[existingIndex];
     const snippet = (target.innerText || target.alt || target.tagName).trim().slice(0, 120);
     const sheet = el("div", { class: "vd-sheet" });
     const box = el("textarea", { class: "vd-text", placeholder: "what should change here?" });
     box.value = existing ? existing.text : "";
     const save = () => {
       const text = box.value.trim();
-      const comment = {
-        item: itemKey || (target.closest("[data-item]") || {}).dataset?.item || null,
-        selector: cssPath(target),
-        snippet,
-        text,
-        at: new Date().toISOString(),
-      };
-      const live = existing ? state.comments.indexOf(existing) : itemKey ? state.comments.findLastIndex((c) => c.item === itemKey) : -1;
-      if (live >= 0) {
-        existingIndex = live;
-        if (text) state.comments[existingIndex] = { ...state.comments[existingIndex], text };
-        else state.comments.splice(existingIndex, 1);
-      } else if (text) state.comments.push(comment);
-      queueSave({ comments: state.comments });
+      if (existing) {
+        // a note that changed while this sheet was open is merged with what the sheet showed
+        const moved = valueOf(state, `note:${existing.at}`) !== existing.text;
+        edit(`note:${existing.at}`, text, { note: existing, ...(moved ? { base: existing.text } : {}) });
+      } else if (text) {
+        const at = new Date().toISOString();
+        edit(`note:${at}`, text, { note: {
+          item: itemKey || (target.closest("[data-item]") || {}).dataset?.item || null, selector: cssPath(target), snippet, text, at,
+        } });
+      }
       sheet.remove();
       render();
     };
@@ -586,7 +793,7 @@
       if (!target && c.item) target = document.querySelector(`[data-item="${CSS.escape(c.item)}"]`);
       if (!target) return;
       target.classList.add("vd-annotated");
-      const pin = el("button", { type: "button", class: "vd-pin", title: c.text, onclick: (e) => { e.stopPropagation(); compose(target, c.item, i); } }, String(i + 1));
+      const pin = el("button", { type: "button", class: "vd-pin", title: c.text, onclick: (e) => { e.stopPropagation(); compose(target, c.item, c); } }, String(i + 1));
       target.append(pin);
     });
   };
@@ -630,7 +837,9 @@
     const left = requiredItems().filter((i) => !isAnswered(i)).length;
     const details = [];
     if (left) details.push(el("div", {}, `${left} left unanswered; the agent will ask about ${left === 1 ? "it" : "them"}.`));
-    details.push(el("div", {}, listening()
+    details.push(el("div", {}, offline || !navigator.onLine
+      ? "You are offline. They are saved on this device and send when you are back online."
+      : listening()
       ? "The agent is listening and gets them right away."
       : "No agent is listening right now; it reads them the next time it checks."));
     confirmDialog("Send your answers to the agent?", details, "Send", finish, "Keep editing", true);
@@ -638,23 +847,28 @@
   const finish = async () => {
     if (finishing) return;
     finishing = true;
-    let sent = false;
+    let sent = false, queued = false;
     render();
     try {
-      if (!await flush()) return;
-      await put({ status: "done" });
-      sent = state.status === "done";
-    } catch {
-      collapsePane(false);
-      status("not sent - try Done again");
+      if (!await flush() && !offline) return;
+      record("status:", "done", { revision: remote.revision });
+      if (await flush()) sent = state.status === "done";
+      else if (offline) queued = true;
+      else {
+        const { "status:": _, ...box } = readBox(id);
+        writeBox(id, box);
+        refresh();
+        collapsePane(false);
+        status("not sent - try Done again");
+      }
     } finally {
       const feedback = statusEl?.textContent;
       finishing = false;
       render();
       if (state.status === "open" && feedback) status(feedback);
     }
-    if (sent) collapsePane(false);
-    if (sent && feedFrame) feedFrame.dispatchEvent(new CustomEvent("cortex:completed", { detail: { status: state.status } }));
+    if (sent || queued) collapsePane(false);
+    if ((sent || queued) && feedFrame) feedFrame.dispatchEvent(new CustomEvent("cortex:completed", { detail: { status: state.status } }));
     // Only a locally acknowledged submission may close its own top-level tab.
     if (sent && window.top === window.self) {
       try { window.close(); } catch {}
@@ -674,7 +888,7 @@
         class: "vd-text vd-general",
         placeholder: "general notes for the agent",
         "aria-label": "General notes for the agent",
-        oninput: (e) => { state.general = e.target.value; queueSave({ general: state.general }); },
+        oninput: (e) => editText("general:", e.target),
       });
       paneBody = el("div", { class: "vd-pane-body", id: "vd-pane-body" }, general);
       paneToggle = el("button", {
@@ -699,13 +913,15 @@
     }
     const done = state.status === "done";
     const closed = state.status === "closed";
-    if (!typing(general)) general.value = state.general || "";
+    show(general, state.general || "");
+    const held = unsent(id) && offline;
     const questions = answerable();
     const required = requiredItems();
     const total = required.length;
     const answered = required.filter(isAnswered).length;
     const progress = total ? `${answered}/${total} answered` : questions.length ? "no required answers" : "nothing to answer";
-    statusEl.textContent = closed ? "closed" : done ? "sent to the agent" : `${progress} · ${state.comments.length} notes`;
+    statusEl.textContent = closed ? "closed" : done ? (held ? "saved on this device, not sent yet" : "sent to the agent")
+      : `${progress} · ${state.comments.length} notes${held ? " · offline, saved on this device" : ""}`;
     rebuild(
       paneBody,
       general,
@@ -714,12 +930,12 @@
         el("button", { type: "button", class: `vd-toggle${commentMode ? " vd-on" : ""}`, onclick: toggleCommentMode, "aria-label": "Comment mode", "aria-pressed": String(commentMode), title: "Comment mode (Ctrl+Option+C)" }, commentMode ? "tap to add a note…" : "comment mode"),
         hasChoices(document) ? el("button", { type: "button", class: "vd-accept-action", "aria-label": "Accept all recommendations", title: "Accept all recommendations", onclick: () => acceptAll(document) }, "accept all") : "",
         closed ? "" : done
-          ? el("button", { type: "button", class: "vd-reopen-action", "aria-label": "Reopen", title: "Reopen review", onclick: () => put({ status: "open" }) }, "reopen")
+          ? el("button", { type: "button", class: "vd-reopen-action", "aria-label": "Reopen", title: "Reopen review", onclick: () => { record("status:", "open", { revision: remote.revision }); render(); flush(); } }, "reopen")
           : questions.length
             ? el("button", { type: "button", class: "vd-primary vd-submit-action vd-send-shortcut", "aria-keyshortcuts": "Enter Meta+Enter", "aria-label": "Done", title: "Send answers", onclick: confirmDone }, "Done")
             : el("button", { type: "button", class: "vd-primary vd-submit-action vd-send-shortcut", "aria-keyshortcuts": "Enter Meta+Enter", "aria-label": "Got it", title: "Mark report read", onclick: finish }, "Got it"),
         done ? el("button", { type: "button", class: "vd-close-tab", "aria-label": "Close tab", title: "Close tab", onclick: () => window.close() }, "Close tab") : ""
-      ), ...(done ? [el("div", { class: "vd-sent-help", role: "status" }, "Sent. You can close this tab if your browser keeps it open.")] : [])]
+      ), ...(done ? [el("div", { class: "vd-sent-help", role: "status" }, held ? "You are offline. This sends when you are back online and Cortex is open." : "Sent. You can close this tab if your browser keeps it open.")] : [])]
     );
   };
 
@@ -728,7 +944,7 @@
     renderPins();
     renderBar();
     document.body.classList.toggle("vd-done", state.status !== "open");
-    if (feedFrame && state.status !== "open" && !finishing && !saving && !Object.keys(pending).length) {
+    if (feedFrame && state.status !== "open" && !finishing && !saving) {
       feedFrame.dispatchEvent(new CustomEvent("cortex:completed", { detail: { status: state.status } }));
     }
     [...document.querySelectorAll(".vd-slot button, .vd-slot textarea, .vd-pin"), ...bar.querySelectorAll("button, textarea")].forEach((control) => { control.disabled = finishing; });
@@ -757,13 +973,20 @@
   };
 
   const boot = async () => {
-    const r = await fetch(api);
+    let r;
+    try { r = await fetch(api); }
+    catch { r = await window.caches?.match(api); offline = true; }
+    if (!r) {
+      document.body.prepend(el("div", { class: "vd-bar" }, "You are offline and this review is not saved on this device yet."));
+      addEventListener("online", () => location.reload());
+      return;
+    }
     if (!r.ok) {
       document.body.prepend(el("div", { class: "vd-bar" }, "This review no longer exists."));
       return;
     }
-    state = await r.json();
-    loadedRevision = state.revision;
+    adopt(await r.json());
+    loadedRevision = remote.revision;
     if (feedFrame) feedFrame.cortexClose = async () => {
       if (finishing) throw new Error("submission in progress");
       finishing = true; render();
@@ -771,7 +994,7 @@
         if (!await flush()) throw new Error("unsaved edits");
         const r = await fetch(`${api}/close`, { method: "POST" });
         if (!r.ok) throw new Error(`close failed: ${r.status}`);
-        state = await r.json();
+        adopt(await r.json());
       } finally { finishing = false; render(); }
     };
     document.addEventListener("click", onPageClick, true);
@@ -792,17 +1015,30 @@
       if (document.hidden || polling) return;
       polling = new AbortController();
       try {
-        const s = await (await fetch(`${api}?wait=${feedFrame ? 0 : 30}&version=${state.version}`, { signal: polling.signal })).json();
-        if (replaced(s)) { await flush(); return location.reload(); }
-        if (s.version !== state.version && !saving && !Object.keys(pending).length) { state = s; render(); }
+        const s = await (await fetch(`${api}?wait=${feedFrame ? 0 : 30}&version=${remote.version}`, { signal: polling.signal })).json();
+        if (replaced(s)) return location.reload();
+        if (s.version > remote.version) { adopt(s); render(); }
       } catch {}
       polling = null;
       setTimeout(poll, feedFrame ? 5000 : 1000);
     };
     document.addEventListener("visibilitychange", () => (document.hidden ? polling?.abort() : poll()));
     poll();
+    // another tab on this device has unsent edits for this review
+    addEventListener("storage", (e) => { if (e.key === outboxKey(id) && e.newValue) { refresh(); render(); } });
+    addEventListener("online", flush);
+    flush();
+    if (!feedFrame) {
+      const others = async () => {
+        for (const review of unsentReviews()) if (review !== id) await sync(review).catch(() => {});
+      };
+      addEventListener("online", others);
+      others();
+    }
   };
 
+  // Keeps pages readable offline; needs HTTPS or localhost.
+  navigator.serviceWorker?.register("/_cortex/sw.js", { scope: "/" }).catch(() => {});
   const start = () => ["/", "/feed", "/list"].includes(location.pathname) ? bootIndex() : boot();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

@@ -58,6 +58,10 @@ class NotFound(KeyError):
     pass
 
 
+class Conflict(Exception):
+    """The patch was merged into a version another save has since replaced."""
+
+
 class Store:
     def __init__(self, root: Path):
         self.root = Path(root)
@@ -141,12 +145,15 @@ class Store:
     def update(self, rid: str, patch: dict) -> dict:
         with self.cond:
             state = self._state(rid)
+            if patch.get("version", state["version"]) != state["version"]:
+                raise Conflict(rid)
             if "answers" in patch:
                 for item, answer in patch["answers"].items():
                     merged = {**state["answers"].get(item, {}), **answer}
                     if "choice" in answer and answer["choice"] is None:
                         merged.pop("choice")
                         merged.pop("defaulted", None)
+                        merged.pop("picked_at", None)
                     if merged:
                         state["answers"][item] = merged
                     else:

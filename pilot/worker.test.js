@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
-mock.module("./assets.js", () => ({ default: { "apple-touch-icon.png": "" } }));
+mock.module("./assets.js", () => ({ default: { "apple-touch-icon.png": "", "sw.js": "" } }));
 const { default: worker } = await import("./worker.js");
 const { Database } = await import("bun:sqlite");
 const sql = name => Bun.file(new URL(name, import.meta.url)).text();
@@ -176,4 +176,29 @@ test("done_after lists the reviews finished since a time", async () => {
   expect((await list(new Date(Date.now() + 1000).toISOString())).reviews).toEqual([]);
   expect((await call("GET", "/api/reviews?done_after=yesterday")).status).toBe(400);
   expect((await (await call("GET", "/api/reviews")).json()).reviews).toHaveLength(2);
+});
+
+test("a save merged into an older version is refused and changes nothing", async () => {
+  const id = await publish();
+  const put = body => call("PUT", "/api/reviews/" + id + "/state", body);
+  expect((await put({ version: 1, general: "first" })).status).toBe(200);
+  expect((await put({ version: 1, general: "second", status: "done" })).status).toBe(409);
+  await settle();
+  expect(await show(id)).toMatchObject({ version: 2, general: "first", status: "open" });
+  expect(notices).toEqual([]);
+  expect((await put({ general: "a client without versions" })).status).toBe(200);
+});
+
+test("clearing a pick also clears when it was picked", async () => {
+  const id = await publish();
+  const put = answers => call("PUT", "/api/reviews/" + id + "/state", { answers });
+  await put({ a: { choice: "yes", picked_at: "2027-01-01T00:00:00.000Z", defaulted: false } });
+  await put({ a: { choice: null } });
+  expect((await show(id)).answers).toEqual({});
+});
+
+test("only the service worker may cover the whole site", async () => {
+  const scope = async name => (await call("GET", "/_cortex/" + name)).headers.get("Service-Worker-Allowed");
+  expect(await scope("sw.js")).toBe("/");
+  expect(await scope("apple-touch-icon.png")).toBeNull();
 });

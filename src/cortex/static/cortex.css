@@ -90,6 +90,8 @@ body.vd-done .vd-slot button:not(.vd-note) { opacity: .7; }
 .vd-confirm::backdrop { background: rgba(0,0,0,.4); }
 .vd-confirm .vd-sheet-head { color: var(--vd-fg); font-weight: 600; }
 .vd-confirm .vd-row { justify-content: flex-end; margin-top: .5rem; }
+.vd-unsent { color: var(--vd-fg); font-weight: 600; margin: .5rem 0; }
+.vd-unsent[hidden] { display: none; }
 .vd-index-error { color: var(--vd-fg); margin-top: .5rem; }
 
 .vd-review .vd-home { padding-inline: 0; }

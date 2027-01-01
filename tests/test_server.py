@@ -492,6 +492,7 @@ def test_done_leaves_untouched_items_unanswered(server, tmp_path):
     result = browser_result(review["url"], tmp_path, 8000)
     assert result["sectionButtons"] == 0
     assert result["status"] == "done"
+    assert all(answer.pop("picked_at") for answer in result["answers"].values())
     assert result["answers"] == {
         "a": {"choice": "no", "defaulted": False},
         "c": {"choice": "drop", "defaulted": False},
@@ -971,7 +972,8 @@ window.fetch=(url,opts)=>realFetch(String(url).replace(/wait=\d+/, 'wait=0'),opt
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const frame=document.querySelector('iframe');
 const doc=()=>frame.contentDocument;
-const row=()=>doc()?.querySelector('[data-review="TARGET"]');
+// the rows are in the HTML; their buttons work once the client has added its width toggle
+const row=()=>doc()?.querySelector('.vd-width-toggle')&&doc().querySelector('[data-review="TARGET"]');
 const wait=async action=>{const start=Date.now();while(!action()) {if(Date.now()-start>2500) throw Error('Missing review controls'); await pause(50);}};
 const state=async()=> (await (await fetch('/api/reviews/TARGET')).json());
 (async()=>{
@@ -1587,7 +1589,7 @@ const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  const outer=document.querySelector('iframe');
- while(!outer.contentDocument?.querySelector('[data-view=feed]')) await pause(50);
+ while(!outer.contentDocument?.querySelector('[data-feed-fold=expand]')) await pause(50);
  const d=outer.contentDocument;
  const scrollStyle=d.createElement('style');scrollStyle.textContent='::-webkit-scrollbar{width:16px}';d.head.append(scrollStyle);const listBounds=d.querySelector('.vd-index').getBoundingClientRect();d.querySelector('[data-view=feed]').click();d.querySelector('[data-feed-fold=expand]').click();const feedBounds=d.querySelector('.vd-index').getBoundingClientRect();const sameWidth=listBounds.width===feedBounds.width&&listBounds.x===feedBounds.x;
  const frames=()=>[...d.querySelectorAll('.vd-feed-frame')];
@@ -1602,7 +1604,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  d.querySelector('[data-view=list]').focus();d.querySelector('[data-view=list]').click();d.querySelector('[data-view=feed]').focus();d.querySelector('[data-view=feed]').click();d.querySelector('[data-feed-fold=expand]').click();
  const retained=sameBox===ad.querySelector('.vd-slot textarea')&&sameBox.value==='First answer';const restoredFocus=b.cortexControls.querySelector('.vd-general').ownerDocument.activeElement===b.cortexControls.querySelector('.vd-general');
  let fail=true,failDone='MODE'==='done',release,started;const startedSave=new Promise(r=>started=r),real=a.contentWindow.fetch.bind(a.contentWindow);
- a.contentWindow.fetch=(url,opts)=>{if(opts?.method==='PUT'&&JSON.parse(opts.body).status==='done'&&failDone){failDone=false;return Promise.resolve(new a.contentWindow.Response('{}',{status:503}));}if(String(url).endsWith('/state')&&opts?.method==='PUT'&&!JSON.parse(opts.body).status){started();return new Promise(resolve=>release=()=>resolve(fail?new a.contentWindow.Response('{}',{status:503}):real(url,opts)));}return real(url,opts)};
+ a.contentWindow.fetch=(url,opts)=>{if(opts?.method==='PUT'&&JSON.parse(opts.body).status==='done'&&failDone){failDone=false;return Promise.resolve(new a.contentWindow.Response('{}',{status:503}));}if(fail&&String(url).endsWith('/state')&&opts?.method==='PUT'&&!JSON.parse(opts.body).status){started();return new Promise(resolve=>release=()=>resolve(fail?new a.contentWindow.Response('{}',{status:503}):real(url,opts)));}return real(url,opts)};
  input(a.cortexControls,'.vd-general','Retryable feed note');await startedSave;
  a.cortexControls.querySelector('#vd-pane-toggle').click();
  const notesHidden=getComputedStyle(a.cortexControls.querySelector('.vd-general')).display==='none';const actions=[...a.cortexControls.querySelectorAll('.vd-pane-body button')].filter(x=>['comment mode','accept all','Done'].includes(x.textContent));const actionsVisible=actions.length===3&&actions.every(x=>x.getBoundingClientRect().height>0);actions.find(x=>x.textContent==='comment mode').click();const commentScoped=ad.body.classList.contains('vd-comment-mode')&&!bd.body.classList.contains('vd-comment-mode');actions.find(x=>x.textContent==='comment mode').click();actions.find(x=>x.textContent==='accept all').click();
@@ -1611,7 +1613,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const failedPresent=d.querySelectorAll('.vd-feed-post').length===3&&a.cortexControls.querySelector('.vd-general').value==='Retryable feed note'&&!a.cortexControls.querySelector('.vd-general').disabled;
  c.cortexControls.querySelector('#vd-pane-toggle').click();c.cortexControls.querySelector('.vd-primary').click();await pause(200);
  const reportRemoved=d.querySelectorAll('.vd-feed-post').length===2;
- fail=false;send();release();await pause(150);const rejectedDoneRetained='MODE'!=='done'||d.querySelectorAll('.vd-feed-post').length===2;if('MODE'==='done')send();await pause(500);
+ fail=false;send();await pause(400);const rejectedDoneRetained='MODE'!=='done'||d.querySelectorAll('.vd-feed-post').length===2;if('MODE'==='done'){while(a.cortexControls.querySelector('.vd-primary').disabled)await pause(20);send();}await pause(500);
  document.body.dataset.result=JSON.stringify({title,retained,sameWidth,widths:[listBounds.x,listBounds.width,feedBounds.x,feedBounds.width],gutter:getComputedStyle(d.documentElement).scrollbarGutter,actionsVisible,notesHidden,commentScoped,rejectedDoneRetained,pendingPresent,failedPresent,reportRemoved,remaining:d.querySelectorAll('.vd-feed-post').length,second:bd.querySelector('.vd-slot textarea').value,asset:ad.querySelector('img').src,focused:restoredFocus});
 })().catch(e=>document.body.dataset.result=JSON.stringify({error:String(e)}));
 </script></body></html>"""
@@ -1929,7 +1931,7 @@ def test_empty_feed_bulk_controls_are_disabled(server, tmp_path):
     base, _ = server
     page = rb"""<html><body><iframe src="BASE/list"></iframe><script>
 const original=window.fetch;window.fetch=(u,o)=>original(String(u).replace(/wait=\d+/,'wait=0'),o);
-(async()=>{while(!document.querySelector('iframe').contentDocument?.querySelector('[data-view=feed]'))await new Promise(r=>setTimeout(r,30));const d=document.querySelector('iframe').contentDocument;d.querySelector('[data-view=feed]').click();d.querySelector('[data-feed-fold=expand]').click();document.body.dataset.result=JSON.stringify({buttons:[...d.querySelectorAll('.vd-feed-actions button')].map(b=>({disabled:b.disabled,type:b.type,controls:b.getAttribute('aria-controls')})),posts:d.querySelectorAll('.vd-feed-post').length})})()</script></body></html>"""
+(async()=>{while(!document.querySelector('iframe').contentDocument?.querySelector('[data-feed-fold=expand]'))await new Promise(r=>setTimeout(r,30));const d=document.querySelector('iframe').contentDocument;d.querySelector('[data-view=feed]').click();d.querySelector('[data-feed-fold=expand]').click();document.body.dataset.result=JSON.stringify({buttons:[...d.querySelectorAll('.vd-feed-actions button')].map(b=>({disabled:b.disabled,type:b.type,controls:b.getAttribute('aria-controls')})),posts:d.querySelectorAll('.vd-feed-post').length})})()</script></body></html>"""
     driver = publish(base, files={"index.html": page.replace(b"BASE", base.encode())})
     httpx.post(f"{base}/api/reviews/{driver['id']}/close")
     result = browser_result(driver["url"], tmp_path, 20000)

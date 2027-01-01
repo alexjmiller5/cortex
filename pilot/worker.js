@@ -70,6 +70,7 @@ function patchReview(state, patch) {
     const merged = { ...answers.get(item), ...answer };
     if (answer.choice === null) {
       delete merged.choice;
+      delete merged.picked_at;
       delete merged.defaulted;
     }
     if (Object.keys(merged).length) answers.set(item, merged);
@@ -344,7 +345,8 @@ async function route(request, env, ctx) {
     const name = path.slice("/_cortex/".length);
     if (Object.hasOwn(assets, name)) {
       const bytes = Uint8Array.from(atob(assets[name]), c => c.charCodeAt(0));
-      return new Response(bytes, { headers: { ...headers, "Content-Type": contentType(name) } });
+      return new Response(bytes, { headers: { ...headers, "Content-Type": contentType(name),
+        ...(name === "sw.js" ? { "Service-Worker-Allowed": "/" } : {}) } });
     }
   }
 
@@ -359,7 +361,13 @@ async function route(request, env, ctx) {
   if (!action && method === "GET") return waitForReview(env, id, url.searchParams, request.signal);
   if (action === "state" && method === "PUT") {
     const patch = await request.json();
-    const change = await changeReview(env, id, state => patchReview(state, patch));
+    let stale = false;
+    const change = await changeReview(env, id, state => {
+      // the browser merged its edits into this version; it merges again when another save came first
+      stale = patch.version !== undefined && patch.version !== state.version;
+      return stale ? false : patchReview(state, patch);
+    });
+    if (change && stale) return changeResponse(false);
     if (change?.value) ctx.waitUntil(notify(env, id));
     return changeResponse(change);
   }

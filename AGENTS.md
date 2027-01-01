@@ -55,12 +55,15 @@ done) in place of Done.
 
 ```json
 {"id":"…","title":"…","task":"…","status":"open|done|closed","revision":1,
- "answers":{"<item>":{"choice":"…","text":"…","defaulted":false}},
+ "answers":{"<item>":{"choice":"…","picked_at":"…","text":"…","defaulted":false}},
  "comments":[{"item":"<item or null>","selector":"…","snippet":"…","text":"…","at":"…"}],
  "general":"…","version":7,"created":"…","updated":"…","done_at":null,"closed_at":null,
  "reply_to":null,"notified_at":null,
  "waiters":[{"pid":123,"host":"…","seen":"…"}]}
 ```
+
+`picked_at` is when a single choice was clicked. A note's `at` is its creation
+time and its identity; editing keeps it.
 
 Clicking a selected choice clears it and preserves any item text and notes.
 Done sends only what the reviewer touched: an untouched item is absent from
@@ -98,6 +101,40 @@ review and bumps `revision`; an open tab sees the new revision on its next
 poll or save and reloads. A review it reopened gets the publish hook again
 (its earlier waker has fired); one that was still open does not. The stored
 reply-to label stays unless the update sends a new one.
+
+## Offline edits
+
+Every edit goes into an outbox in `localStorage` (`cortex:outbox:<id>`, one per
+review, shared by the browser's tabs) and leaves it when the server has the
+value, so edits survive reloads, restarts and time offline. Each entry keeps the
+value it was based on. `state` in `cortex.js` is always the server's copy with
+the outbox merged on top. All merging happens in the browser: a save carries
+the `version` it was merged into, the server answers 409 if another save came
+first, and the client fetches and merges again.
+
+| Both devices changed | Result |
+|---|---|
+| different notes | both kept |
+| the same note, text answer or general notes | both versions kept, one paragraph after the other |
+| a note deleted on one, edited on the other | the edited note stays |
+| a pick-any answer | both devices' picks and unpicks apply |
+| a pick-one answer | the later click (`picked_at`) wins |
+
+New edits on a done or closed review reopen it, since the agent has not seen
+them; Done pressed with them finishes it again and sends a new notice. Done
+with nothing new on an already closed review changes nothing. A queued Done
+counts only for the page revision it was pressed on; notes still arrive.
+
+Done pressed offline is queued: the post leaves Feed, the tab stays open and the
+bar says it is not sent. The index page sends the outbox of every review without
+a mounted post, and a standalone page sends those of other reviews. Nothing
+sends while no Cortex page is open. Close and Reopen in List need a connection.
+
+`/_cortex/sw.js` is a network-first service worker that keeps a copy of each
+visited page, so Feed and reviews it has loaded open offline. `cortex.js` stores
+the last review state in the same cache, and the index drops copies of reviews
+that are no longer open. Service workers need HTTPS or localhost; on plain HTTP
+edits are still kept, but a page cannot be loaded offline.
 
 ## Finished-review notice
 
@@ -151,7 +188,8 @@ POST /api/reviews              {title, task, reply_to?, files:{name: base64}} ->
 GET  /api/reviews[?after=N]     summaries, optionally limited to review numbers above N
 GET  /api/reviews?done_after=T  summaries of done reviews finished after the ISO time T
 GET  /api/reviews/<id>?wait=30&version=N   state; long-polls until version changes
-PUT  /api/reviews/<id>/state   merge {answers, comments, general, status: open|done}
+PUT  /api/reviews/<id>/state   merge {answers, comments, general, status: open|done, version?};
+                               409 when `version` is given and is no longer current
 PUT  /api/reviews/<id>/files   {title?, reply_to?, files:{name: base64}} -> {id, url, reopened}
 POST /api/reviews/<id>/close   close the review
 POST /api/reviews/<id>/reopen  reopen, keeping files, answers and number
@@ -236,7 +274,8 @@ Confirmations use a compact, centered native dialog with a backdrop, keyboard
 focus containment, Escape dismissal and a safe cancel action focused initially.
 The front page has confirmed Close/Reopen controls. Reopening clears completion
 timestamps and preserves the page, answers, notes, revision and number; ordinary
-answer autosaves cannot reopen closed reviews. Failed actions show an inline
+a bare state save cannot reopen closed reviews, but the browser client reopens one
+before it saves a new edit (see Offline edits). Failed actions show an inline
 error and keep the original state available for retry.
 
 The front page lists every retained review. Each review has a durable sequential number, assigned on first creation and preserved across restart and reopening. Finished reviews remain linked at the bottom in muted text. Every review includes an All reviews link to the front page. The CLI publish output and list include the review number.

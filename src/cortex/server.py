@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import structlog
 
-from .store import NotFound, Store, parse
+from .store import Conflict, NotFound, Store, parse
 
 # server logs go to stderr so a CLI sharing the process keeps stdout for data
 structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
@@ -180,11 +180,15 @@ def make_server(
 
         # --- plumbing ---------------------------------------------------
 
-        def send(self, status: int, body: bytes, content_type: str = "application/json") -> None:
+        def send(
+            self, status: int, body: bytes, content_type: str = "application/json", **headers: str
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            for header, value in headers.items():
+                self.send_header(header.replace("_", "-"), value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -237,6 +241,7 @@ def make_server(
         def asset(self, name: str) -> None:
             if name not in (
                 "cortex.js",
+                "sw.js",
                 "cortex.css",
                 "chevron-right.svg",
                 "action-comment.svg",
@@ -259,7 +264,10 @@ def make_server(
                 ".png": "image/png",
                 ".webmanifest": "application/manifest+json",
             }["." + name.rsplit(".", 1)[1]]
-            self.send(200, content, mime if name.endswith(".png") else f"{mime}; charset=utf-8")
+            # the worker lives under /_cortex/ and covers the whole site
+            extra = {"Service_Worker_Allowed": "/"} if name == "sw.js" else {}
+            charset = "" if name.endswith(".png") else "; charset=utf-8"
+            self.send(200, content, mime + charset, **extra)
 
         def page(self, rid: str, name: str) -> None:
             if name == "":
@@ -343,6 +351,8 @@ def make_server(
                 self.error(404, "not found")
             except NotFound:
                 self.error(404, "no such review")
+            except Conflict:
+                self.error(409, "review changed concurrently, please retry")
             except (ValueError, KeyError, TypeError) as err:
                 self.error(400, f"bad request: {err}")
 
